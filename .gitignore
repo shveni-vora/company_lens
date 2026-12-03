@@ -1,0 +1,4 @@
+.env
+data/lens.db
+data/raw/
+__pycache__/
