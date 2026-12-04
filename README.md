@@ -91,7 +91,7 @@ CompanyLens/
 ### 1. Clone the repository
 
 ```bash
-git clone https://github.com/shveni-vora/company_lens.git
+git clone --branch github-staging https://github.com/shveni-vora/company_lens.git
 cd company_lens
 ```
 
