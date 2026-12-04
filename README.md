@@ -95,26 +95,6 @@ git clone https://github.com/shveni-vora/company_lens.git
 cd company_lens
 ```
 
-### Run the NIFTY 100 ingestion pipeline
-
-After configuring MongoDB and synchronizing the NIFTY 100 registry, run:
-
-```bash
-python -m pipeline.nifty100_batch_pipeline
-```
-
-Optional modes:
-
-```bash
-python -m pipeline.nifty100_batch_pipeline --discovery-only
-python -m pipeline.nifty100_batch_pipeline --limit 5
-python -m pipeline.nifty100_batch_pipeline --skip-strategic
-```
-
-The batch pipeline uses NSE's public website filing interfaces to discover annual reports and relevant financial announcements. It then reuses the existing task-integrated downloader and PDF page extractor company by company. It records source failures and per-company lifecycle status rather than treating unavailable sources as companies with no filings.
-
-NSE's website JSON interfaces are not a versioned public developer API and may change or restrict automated access. The pipeline does not bypass access controls; source failures are retained in the company coverage status.
-
 ### 2. Create a virtual environment
 
 ```bash
@@ -156,6 +136,26 @@ Alternatively:
 ```bash
 streamlit run frontend/app.py
 ```
+
+### Run the NIFTY 100 ingestion pipeline
+
+After configuring MongoDB and synchronizing the NIFTY 100 registry, run:
+
+```bash
+python -m pipeline.nifty100_batch_pipeline
+```
+
+Optional modes:
+
+```bash
+python -m pipeline.nifty100_batch_pipeline --discovery-only
+python -m pipeline.nifty100_batch_pipeline --limit 5
+python -m pipeline.nifty100_batch_pipeline --skip-strategic
+```
+
+The batch pipeline uses NSE's public website filing interfaces to discover annual reports and relevant financial announcements. It then reuses the existing task-integrated downloader and PDF page extractor company by company. It records source failures and per-company lifecycle status rather than treating unavailable sources as companies with no filings.
+
+NSE's website JSON interfaces are not a versioned public developer API and may change or restrict automated access. The pipeline does not bypass access controls; source failures are retained in the company coverage status.
 
 ## Current Development Status
 
