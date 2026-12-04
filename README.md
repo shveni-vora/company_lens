@@ -14,8 +14,9 @@ It combines financial statement analysis, strategic change detection, evidence m
 - Company metadata synchronization.
 
 ### 2. Filing Discovery and Document Processing
-- Financial filing discovery.
-- Annual reports, quarterly results and financial presentations.
+- Multi-company filing discovery across the NIFTY 100 universe.
+- NSE annual reports, financial-results announcements and investor presentations.
+- Per-company discovery, download and extraction lifecycle tracking.
 - Document downloading with integrity verification.
 - SHA-256 document identification.
 - PDF text extraction and page-level storage.
@@ -94,6 +95,26 @@ git clone https://github.com/shveni-vora/company_lens.git
 cd company_lens
 ```
 
+### Run the NIFTY 100 ingestion pipeline
+
+After configuring MongoDB and synchronizing the NIFTY 100 registry, run:
+
+```bash
+python -m pipeline.nifty100_batch_pipeline
+```
+
+Optional modes:
+
+```bash
+python -m pipeline.nifty100_batch_pipeline --discovery-only
+python -m pipeline.nifty100_batch_pipeline --limit 5
+python -m pipeline.nifty100_batch_pipeline --skip-strategic
+```
+
+The batch pipeline uses NSE's public website filing interfaces to discover annual reports and relevant financial announcements. It then reuses the existing task-integrated downloader and PDF page extractor company by company. It records source failures and per-company lifecycle status rather than treating unavailable sources as companies with no filings.
+
+NSE's website JSON interfaces are not a versioned public developer API and may change or restrict automated access. The pipeline does not bypass access controls; source failures are retained in the company coverage status.
+
 ### 2. Create a virtual environment
 
 ```bash
@@ -142,12 +163,14 @@ Company Lens has implemented its principal intelligence modules and has undergon
 
 The NIFTY 100 company registry is populated. Financial extraction, validation, financial analysis, strategic analysis, evidence graph construction, scorecard generation and opportunity radar workflows have been exercised.
 
-Current development priorities include:
+The NIFTY 100 batch ingestion runner now provides company-wise filing discovery, downloading, PDF page extraction and strategic-analysis orchestration. The dashboard reports discovery, download and extraction coverage separately.
 
-- Expanding filing discovery and processing across companies.
-- Integrating intelligence modules into the existing dashboard.
-- Improving evidence consistency and lifecycle management.
-- Completing end-to-end testing.
+Important implementation boundary: the current coordinate-based financial extractor, financial performance analyzer and anomaly detector remain calibrated to the Reliance pilot dataset. They are not automatically applied to other companies because statement layouts, page locations, reporting periods and units differ. Other companies are not assigned invented financial metrics; their scorecards remain partial or insufficient until validated company-appropriate financial extraction is available.
+
+Remaining development priorities include:
+
+- Generalizing validated financial statement extraction across company reporting formats, preferably using structured XBRL where available.
+- Completing broad end-to-end testing against NSE source availability and the user's MongoDB data.
 - Evaluating an offline alternative for advanced AI-assisted research.
 
 The availability and completeness of insights depend on the underlying company disclosures and verified evidence.
