@@ -260,26 +260,42 @@ def get_document_page(db, document_sha256, page_number):
 
 def get_company_coverage(db):
     """Return distinct-company coverage at each document lifecycle stage."""
-    nifty100_total = db.companies.count_documents({
-        "nifty100_member": True
-    })
-    total = nifty100_total or safe_count(db.companies)
+    registered_symbols = set(db.companies.distinct(
+        "symbol",
+        {"nifty100_member": True},
+    ))
+    if not registered_symbols:
+        registered_symbols = set(db.companies.distinct("symbol"))
 
-    discovered = db.filings.distinct("company_symbol")
-    downloaded = db.filings.distinct("company_symbol", {
-        "document_status": "downloaded"
-    })
-    processed = db.filings.distinct("company_symbol", {
-        "extraction_status": "completed"
-    })
-    failed_downloads = db.filings.distinct("company_symbol", {
-        "document_status": "download_failed"
-    })
-    failed_extractions = db.filings.distinct("company_symbol", {
-        "extraction_status": "failed"
-    })
+    total = len(registered_symbols) or safe_count(db.companies)
 
-    failed = sorted(set(failed_downloads) | set(failed_extractions))
+    discovered = sorted(
+        set(db.filings.distinct("company_symbol")) & registered_symbols
+    )
+    downloaded = sorted(
+        set(db.filings.distinct(
+            "company_symbol",
+            {"document_status": "downloaded"},
+        )) & registered_symbols
+    )
+    processed = sorted(
+        set(db.filings.distinct(
+            "company_symbol",
+            {"extraction_status": "completed"},
+        )) & registered_symbols
+    )
+    failed_downloads = set(db.filings.distinct(
+        "company_symbol",
+        {"document_status": "download_failed"},
+    ))
+    failed_extractions = set(db.filings.distinct(
+        "company_symbol",
+        {"extraction_status": "failed"},
+    ))
+
+    failed = sorted(
+        (failed_downloads | failed_extractions) & registered_symbols
+    )
 
     return {
         "registered_companies": total,
