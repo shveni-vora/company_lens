@@ -608,12 +608,18 @@ def render_company_explorer(db):
             "extraction_status": "completed",
         })
 
+        pipeline_status = company.get("nifty100_pipeline", {})
+
         rows.append({
             "Company": company.get("company_name"),
             "Symbol": symbol,
             "Industry": company.get("industry"),
             "Sector": company.get("sector"),
             "Registry": company.get("registry_status"),
+            "Discovery": pipeline_status.get("discovery_status", "not_started"),
+            "Download": pipeline_status.get("download_status", "not_started"),
+            "Extraction": pipeline_status.get("extraction_status", "not_started"),
+            "Strategic": pipeline_status.get("strategic_status", "not_started"),
             "Filings": filing_count,
             "Extracted documents": extracted_count,
         })
