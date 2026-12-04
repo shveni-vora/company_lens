@@ -298,8 +298,16 @@ def generate_cross_company_radar():
             ],
         }
 
-        # Persist the report.
-        result = db["intelligence_reports"].insert_one(report_document)
+        # Persist one current report per analysis version so repeated
+        # batch ingestion runs remain idempotent.
+        result = db["intelligence_reports"].replace_one(
+            {
+                "report_type": "cross_company_opportunity_radar",
+                "analysis_version": ANALYSIS_VERSION,
+            },
+            report_document,
+            upsert=True,
+        )
 
         print("\nOverall status:", overall_status)
         print("Participating companies:", len(participating_companies))
@@ -317,7 +325,10 @@ def generate_cross_company_radar():
             print("Coverage:", opportunity["coverage_status"])
 
         print("\nReport saved successfully.")
-        print("MongoDB report ID:", result.inserted_id)
+        print(
+            "MongoDB report ID:",
+            result.upserted_id or "updated existing report",
+        )
         print("\n========== RADAR COMPLETED ==========")
 
     finally:
