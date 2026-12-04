@@ -1,0 +1,8 @@
+beautifulsoup4>=4.12,<5
+networkx>=3.4,<4
+pandas>=2.2,<4
+pymongo>=4.10,<5
+PyMuPDF>=1.24,<3
+python-dotenv>=1.0,<2
+requests>=2.32,<3
+streamlit>=1.40,<2

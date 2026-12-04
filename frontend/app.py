@@ -1,0 +1,1482 @@
+
+"""
+Company Lens — Main Streamlit Application
+Version: 1.1.0
+
+Presentation refinement:
+- Replaces raw JSON displays with readable structured layouts.
+- Adds profitability indicator cards.
+- Preserves all ten dashboard modules and existing data integrations.
+"""
+
+import sys
+from pathlib import Path
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+import streamlit as st
+import pandas as pd
+
+from frontend.styles import apply_custom_styles
+
+from frontend.data_service import (
+    get_database_connection,
+    get_dashboard_data,
+    get_companies,
+    get_company,
+    get_filings,
+    get_validated_financial_data,
+    get_financial_performance_report,
+    get_anomaly_report,
+    get_strategic_report,
+    get_opportunity_report,
+    get_scorecard_report,
+    get_evidence_graph_report,
+    get_research_records,
+    get_research_sessions,
+    get_agent_tasks,
+    get_task_status_counts,
+    get_evidence_records,
+)
+
+from frontend.components import (
+    render_brand,
+    render_page_header,
+    render_hero,
+    render_kpi,
+    render_panel_header,
+    render_status,
+    render_empty_state,
+    render_footer,
+    format_number,
+    format_date,
+    safe_text,
+    render_document_link,
+)
+
+APP_VERSION = "1.1.0"
+
+
+# =========================================================
+# PAGE CONFIGURATION
+# =========================================================
+
+st.set_page_config(
+    page_title="Company Lens | Corporate Intelligence",
+    page_icon="◈",
+    layout="wide",
+    initial_sidebar_state="expanded",
+)
+
+apply_custom_styles()
+
+PAGES = [
+    "Overview",
+    "Company Explorer",
+    "Financial Intelligence",
+    "Anomaly Detection",
+    "Strategic Intelligence",
+    "Opportunity Radar",
+    "Intelligence Scorecard",
+    "Evidence Explorer",
+    "AI Research",
+    "Operations Centre",
+]
+
+
+# =========================================================
+# PRESENTATION HELPERS
+# =========================================================
+
+def pretty_label(value):
+    """Convert database field names into readable labels."""
+    if not isinstance(value, str):
+        return str(value)
+
+    replacements = {
+        "pdf": "PDF",
+        "eps": "EPS",
+        "pat": "PAT",
+        "yoy": "Year-on-year",
+        "sha256": "SHA-256",
+        "ai": "AI",
+        "url": "URL",
+        "id": "ID",
+    }
+
+    words = value.replace("_", " ").replace("-", " ").split()
+    return " ".join(
+        replacements.get(word.lower(), word.capitalize())
+        for word in words
+    )
+
+
+def is_scalar(value):
+    return value is None or isinstance(
+        value, (str, int, float, bool)
+    )
+
+
+def display_scalar(value):
+    """Format individual values without exposing Python representations."""
+    if value is None:
+        return "—"
+
+    if isinstance(value, bool):
+        return "Yes" if value else "No"
+
+    if isinstance(value, float):
+        return format_number(value)
+
+    if isinstance(value, (str, int)):
+        return value
+
+    return str(value)
+
+
+def display_structured_data(data, depth=0, max_depth=5):
+    """
+    Display nested report data as labelled sections and tables.
+    Never uses st.json or raw dictionary output.
+    """
+    if data is None:
+        st.caption("No additional information available.")
+        return
+
+    if depth >= max_depth:
+        st.caption("Additional nested detail omitted at this display level.")
+        return
+
+    if isinstance(data, dict):
+        if not data:
+            st.caption("No data available.")
+            return
+
+        scalar_items = {
+            key: value
+            for key, value in data.items()
+            if is_scalar(value)
+        }
+
+        nested_items = {
+            key: value
+            for key, value in data.items()
+            if not is_scalar(value)
+        }
+
+        if scalar_items:
+            rows = [
+                {
+                    "Field": pretty_label(key),
+                    "Value": display_scalar(value),
+                }
+                for key, value in scalar_items.items()
+            ]
+
+            st.dataframe(
+                pd.DataFrame(rows),
+                use_container_width=True,
+                hide_index=True,
+            )
+
+        for key, value in nested_items.items():
+            label = pretty_label(key)
+
+            if isinstance(value, list):
+                with st.expander(
+                    f"{label} · {len(value)} item(s)",
+                    expanded=False,
+                ):
+                    display_structured_data(
+                        value, depth + 1, max_depth
+                    )
+            else:
+                with st.expander(label, expanded=False):
+                    display_structured_data(
+                        value, depth + 1, max_depth
+                    )
+
+    elif isinstance(data, list):
+        if not data:
+            st.caption("No items available.")
+            return
+
+        if all(isinstance(item, dict) for item in data):
+            scalar_rows = []
+
+            for item in data:
+                scalar_rows.append({
+                    pretty_label(key): display_scalar(value)
+                    for key, value in item.items()
+                    if is_scalar(value)
+                })
+
+            if scalar_rows and any(scalar_rows):
+                st.dataframe(
+                    pd.DataFrame(scalar_rows),
+                    use_container_width=True,
+                    hide_index=True,
+                )
+
+            for index, item in enumerate(data, start=1):
+                nested = {
+                    key: value
+                    for key, value in item.items()
+                    if not is_scalar(value)
+                }
+
+                if nested:
+                    title = (
+                        item.get("title")
+                        or item.get("name")
+                        or item.get("metric")
+                        or f"Item {index}"
+                    )
+
+                    with st.expander(str(title)):
+                        display_structured_data(
+                            nested, depth + 1, max_depth
+                        )
+
+        elif all(is_scalar(item) for item in data):
+            for item in data:
+                st.write(f"• {display_scalar(item)}")
+
+        else:
+            for index, item in enumerate(data, start=1):
+                with st.expander(f"Item {index}"):
+                    display_structured_data(
+                        item, depth + 1, max_depth
+                    )
+
+    else:
+        st.write(display_scalar(data))
+
+
+def display_report_details(title, data):
+    """Readable replacement for raw JSON report panels."""
+    if not data:
+        return
+
+    with st.expander(title, expanded=False):
+        display_structured_data(data)
+
+
+def display_findings(findings, limit=30):
+    if not isinstance(findings, list) or not findings:
+        render_empty_state(
+            "No findings available",
+            "This report currently contains no displayable findings.",
+        )
+        return
+
+    for index, item in enumerate(findings[:limit], start=1):
+        if not isinstance(item, dict):
+            st.write(display_scalar(item))
+            continue
+
+        title = (
+            item.get("title")
+            or item.get("theme")
+            or item.get("category")
+            or item.get("metric")
+            or f"Finding {index}"
+        )
+
+        description = (
+            item.get("observation")
+            or item.get("description")
+            or item.get("summary")
+            or item.get("explanation")
+            or ""
+        )
+
+        with st.expander(
+            f"{index:02d} · {title}",
+            expanded=index == 1,
+        ):
+            if description:
+                st.write(description)
+
+            remaining = {
+                key: value
+                for key, value in item.items()
+                if key not in {
+                    "title", "theme", "category", "metric",
+                    "observation", "description", "summary",
+                    "explanation",
+                }
+            }
+
+            display_structured_data(remaining)
+
+
+def display_source_references(references):
+    if not isinstance(references, list) or not references:
+        st.info("No source references are attached to this report.")
+        return
+
+    for index, source in enumerate(references, start=1):
+        if not isinstance(source, dict):
+            continue
+
+        title = source.get("document_title") or f"Source {index}"
+
+        with st.expander(f"{index}. {title}"):
+            st.write(
+                f"**Printed page:** "
+                f"{source.get('printed_page_number', 'Not specified')}"
+            )
+            st.write(
+                f"**PDF page index:** "
+                f"{source.get('pdf_page_index', 'Not specified')}"
+            )
+            st.write(
+                f"**Validation:** "
+                f"{source.get('validation_status', '—')}"
+            )
+            st.write(f"**Period:** {source.get('period', '—')}")
+            render_document_link(source.get("source_url"))
+
+
+def display_profitability_indicators(profitability):
+    """Render profitability data as four visual metric cards."""
+    if not isinstance(profitability, dict) or not profitability:
+        st.info("No profitability indicators are available.")
+        return
+
+    indicators = [
+        (
+            "net_profit_margin",
+            "Net profit margin",
+            "%",
+        ),
+        (
+            "profit_before_tax_margin",
+            "Profit before tax margin",
+            "%",
+        ),
+        (
+            "profit_for_the_year_margin",
+            "Profit for the year margin",
+            "%",
+        ),
+        (
+            "expense_to_revenue_ratio",
+            "Expense-to-revenue ratio",
+            "%",
+        ),
+    ]
+
+    available = [
+        item for item in indicators
+        if isinstance(profitability.get(item[0]), dict)
+    ]
+
+    if not available:
+        display_structured_data(profitability)
+        return
+
+    cols = st.columns(2)
+
+    for index, (key, label, unit) in enumerate(available):
+        item = profitability[key]
+        current = item.get("current_period")
+        previous = item.get("previous_period")
+        change = item.get("percentage_point_change")
+
+        with cols[index % 2]:
+            with st.container(border=True):
+                st.caption(label.upper())
+
+                if current is not None:
+                    st.metric(
+                        label="Current period",
+                        value=f"{format_number(current)}{unit}",
+                        delta=(
+                            f"{change:+.2f} percentage points"
+                            if isinstance(change, (int, float))
+                            else None
+                        ),
+                        delta_color="normal",
+                    )
+                else:
+                    st.metric("Current period", "—")
+
+                st.caption(
+                    f"Previous period: "
+                    f"{display_scalar(previous)}{unit}"
+                )
+
+
+def get_selected_company(db):
+    companies = get_companies(db)
+
+    if not companies:
+        return None
+
+    options = {
+        f"{c.get('company_name', 'Unknown')} ({c.get('symbol', '')})":
+            c.get("symbol")
+        for c in companies
+    }
+
+    labels = list(options.keys())
+
+    preferred = next(
+        (
+            label for label in labels
+            if options[label] == "RELIANCE"
+        ),
+        labels[0],
+    )
+
+    selected_label = st.selectbox(
+        "Company workspace",
+        labels,
+        index=labels.index(preferred),
+        key="global_company_selector",
+    )
+
+    return options[selected_label]
+
+
+# =========================================================
+# OVERVIEW
+# =========================================================
+
+def render_overview(db):
+    render_page_header(
+        "COMMAND CENTRE",
+        "Intelligence at a glance.",
+        "A unified view of corporate filings, financial performance and strategic signals.",
+    )
+
+    data = get_dashboard_data(db)
+    counts = data["counts"]
+    coverage = data["coverage"]
+    task_status = data["task_status"]
+
+    render_hero(
+        "See beyond the numbers.",
+        "Discover corporate developments, examine financial signals and trace every insight back to its source.",
+    )
+
+    cols = st.columns(4)
+
+    kpis = [
+        ("REGISTERED COMPANIES", counts.get("companies", 0),
+         "NIFTY 100 registry", "jade"),
+        ("DISCOVERED FILINGS", counts.get("filings", 0),
+         "Documents indexed", "blue"),
+        ("EXTRACTED PAGES", counts.get("document_pages", 0),
+         "Page-level document data", "amber"),
+        ("RESEARCH RECORDS", counts.get("research_queries", 0),
+         "Persisted research activity", "jade"),
+    ]
+
+    for col, item in zip(cols, kpis):
+        with col:
+            render_kpi(*item)
+
+    left, right = st.columns([1.35, 1])
+
+    with left:
+        with st.container(border=True):
+            render_panel_header(
+                "Universe coverage",
+                "Registered companies compared with companies that have extracted filing data.",
+            )
+
+            registered = coverage["registered_companies"]
+            processed = coverage["companies_with_extracted_filings"]
+
+            percentage = (
+                processed / registered * 100
+                if registered else 0
+            )
+
+            st.metric("Companies with extracted filings", processed)
+            st.progress(min(percentage / 100, 1.0))
+
+            st.caption(
+                f"{percentage:.1f}% coverage · "
+                f"{registered} registered companies"
+            )
+
+            st.write(
+                "The current intelligence dataset is a pilot. "
+                "Registered companies are not automatically treated as researched companies."
+            )
+
+    with right:
+        with st.container(border=True):
+            render_panel_header(
+                "Agent task health",
+                "Task states recorded in the task ledger.",
+            )
+
+            total_tasks = sum(task_status.values())
+            st.metric("Total recorded tasks", total_tasks)
+
+            for status in ["completed", "running", "pending", "failed"]:
+                count = task_status.get(status, 0)
+                st.write(f"**{status.title()}**")
+                st.progress(count / total_tasks if total_tasks else 0)
+                st.caption(f"{count} task(s)")
+
+    with st.container(border=True):
+        render_panel_header(
+            "Latest activity",
+            "Recent filing discovery and agent task events.",
+        )
+
+        activity = data["recent_activity"]
+
+        if activity:
+            rows = [
+                {
+                    "Type": item["type"],
+                    "Company": item["company"],
+                    "Activity": item["description"],
+                    "Status": item["status"],
+                    "Date": format_date(item["date"]),
+                }
+                for item in activity
+            ]
+
+            st.dataframe(
+                pd.DataFrame(rows),
+                use_container_width=True,
+                hide_index=True,
+            )
+        else:
+            st.info("No recent activity is available.")
+
+    st.caption(f"MongoDB-backed dashboard · Version {APP_VERSION}")
+
+
+# =========================================================
+# COMPANY EXPLORER
+# =========================================================
+
+def render_company_explorer(db):
+    render_page_header(
+        "COMPANY DIRECTORY",
+        "Company Explorer",
+        "Explore the registered corporate universe and inspect company-level filing coverage.",
+    )
+
+    search = st.text_input(
+        "Search companies",
+        placeholder="Search by company name, symbol or industry...",
+    )
+
+    companies = get_companies(db, search)
+    st.caption(f"{len(companies)} matching companies")
+
+    if not companies:
+        render_empty_state(
+            "No matching companies",
+            "Try another company name, symbol or industry.",
+        )
+        return
+
+    rows = []
+
+    for company in companies:
+        symbol = company.get("symbol")
+
+        filing_count = db.filings.count_documents({
+            "company_symbol": symbol
+        })
+
+        extracted_count = db.filings.count_documents({
+            "company_symbol": symbol,
+            "extraction_status": "completed",
+        })
+
+        rows.append({
+            "Company": company.get("company_name"),
+            "Symbol": symbol,
+            "Industry": company.get("industry"),
+            "Sector": company.get("sector"),
+            "Registry": company.get("registry_status"),
+            "Filings": filing_count,
+            "Extracted documents": extracted_count,
+        })
+
+    st.dataframe(
+        pd.DataFrame(rows),
+        use_container_width=True,
+        hide_index=True,
+    )
+
+    symbols = [
+        c.get("symbol") for c in companies if c.get("symbol")
+    ]
+
+    if symbols:
+        selected = st.selectbox(
+            "Open company profile",
+            symbols,
+            key="company_profile_selector",
+        )
+
+        company = get_company(db, selected)
+
+        if company:
+            st.markdown("---")
+            st.subheader(company.get("company_name", selected))
+
+            col1, col2, col3 = st.columns(3)
+            col1.metric("Symbol", selected)
+            col2.metric("Industry", company.get("industry") or "—")
+            col3.metric("Sector", company.get("sector") or "—")
+
+            filings = get_filings(db, selected)
+            st.markdown("#### Filing history")
+
+            if filings:
+                st.dataframe(
+                    pd.DataFrame([
+                        {
+                            "Title": f.get("filing_title"),
+                            "Type": f.get("filing_type"),
+                            "Financial year": f.get("financial_year"),
+                            "Status": f.get("document_status"),
+                            "Extraction": f.get("extraction_status", "—"),
+                            "Pages": f.get("page_count"),
+                        }
+                        for f in filings
+                    ]),
+                    use_container_width=True,
+                    hide_index=True,
+                )
+            else:
+                st.info("No filings discovered for this company.")
+
+
+# =========================================================
+# FINANCIAL INTELLIGENCE
+# =========================================================
+
+def render_financial_intelligence(db, symbol):
+    render_page_header(
+        "FINANCIAL ANALYSIS",
+        "Financial Intelligence",
+        "Validated consolidated financial metrics, performance trends and profitability indicators.",
+    )
+
+    records = get_validated_financial_data(db, symbol)
+    report = get_financial_performance_report(db, symbol)
+
+    if not records:
+        render_empty_state(
+            "No validated financial records",
+            "Financial metrics will appear here after successful extraction and validation.",
+        )
+        return
+
+    df = pd.DataFrame(records)
+
+    if "metric" not in df.columns or "metric_value" not in df.columns:
+        st.error("Financial records do not contain the expected metric fields.")
+        return
+
+    df["metric_value"] = pd.to_numeric(
+        df["metric_value"], errors="coerce"
+    )
+    df = df.dropna(subset=["metric_value"])
+
+    periods = sorted(
+        df["period_label"].dropna().unique().tolist()
+    )
+
+    col1, col2, col3 = st.columns(3)
+    col1.metric("Validated metrics", len(df))
+    col2.metric("Reporting periods", len(periods))
+    col3.metric("Consolidation", "Consolidated")
+
+    st.markdown("### Financial trend explorer")
+
+    metric_labels = {
+        "revenue_from_operations": "Revenue from operations",
+        "profit_after_tax": "Profit after tax",
+        "total_income": "Total income",
+        "total_expenses": "Total expenses",
+        "other_income": "Other income",
+        "profit_for_the_year": "Profit for the year",
+        "profit_attributable_to_owners": "Profit attributable to owners",
+        "basic_eps": "Basic EPS",
+    }
+
+    available_metrics = sorted(
+        df["metric"].dropna().unique().tolist()
+    )
+
+    default_metrics = [
+        metric for metric in [
+            "revenue_from_operations",
+            "profit_after_tax",
+            "total_income",
+        ]
+        if metric in available_metrics
+    ]
+
+    selected_metrics = st.multiselect(
+        "Select financial metrics",
+        available_metrics,
+        default=default_metrics,
+        format_func=lambda x: metric_labels.get(
+            x, pretty_label(x)
+        ),
+    )
+
+    chart_df = df[df["metric"].isin(selected_metrics)].copy()
+
+    if not chart_df.empty:
+        chart_data = chart_df.pivot_table(
+            index="period_label",
+            columns="metric",
+            values="metric_value",
+            aggfunc="first",
+        ).sort_index()
+
+        chart_data.columns = [
+            metric_labels.get(c, pretty_label(c))
+            for c in chart_data.columns
+        ]
+
+        st.line_chart(chart_data, use_container_width=True)
+    else:
+        st.info("Select one or more metrics to display the trend.")
+
+    st.markdown("### Validated financial records")
+
+    display_df = df.copy()
+    display_df["metric"] = display_df["metric"].map(
+        lambda x: metric_labels.get(x, pretty_label(x))
+    )
+
+    columns = [
+        "metric",
+        "period_label",
+        "metric_value",
+        "unit",
+        "page_number",
+        "printed_page_number",
+        "validation_status",
+    ]
+
+    available_columns = [
+        c for c in columns if c in display_df.columns
+    ]
+
+    st.dataframe(
+        display_df[available_columns].rename(columns={
+            "metric": "Metric",
+            "period_label": "Period",
+            "metric_value": "Value",
+            "unit": "Unit",
+            "page_number": "PDF page index",
+            "printed_page_number": "Printed page",
+            "validation_status": "Validation",
+        }),
+        use_container_width=True,
+        hide_index=True,
+    )
+
+    if not report:
+        st.info("No financial performance report is stored for this company.")
+        return
+
+    st.markdown("### Performance analysis")
+
+    growth = report.get("growth_analysis", {})
+    profitability = report.get("profitability_analysis", {})
+
+    if isinstance(growth, dict) and growth:
+        st.markdown("#### Year-on-year growth")
+        display_structured_data(growth)
+
+    if isinstance(profitability, dict) and profitability:
+        st.markdown("#### Profitability indicators")
+        display_profitability_indicators(profitability)
+
+    st.markdown("#### Business insights")
+    display_findings(report.get("business_insights", []))
+
+    st.markdown("#### Source references")
+    display_source_references(report.get("source_references", []))
+
+    display_report_details("Additional performance report details", report)
+
+
+# =========================================================
+# ANOMALY DETECTION
+# =========================================================
+
+def render_anomaly_detection(db, symbol):
+    render_page_header(
+        "RISK & SIGNAL MONITOR",
+        "Financial Anomaly Detection",
+        "Review unusual movements and positive divergences identified by deterministic financial rules.",
+    )
+
+    report = get_anomaly_report(db, symbol)
+
+    if not report:
+        render_empty_state(
+            "No anomaly report available",
+            "Run the financial anomaly detector to populate this workspace.",
+        )
+        return
+
+    summary = report.get("summary", {})
+    findings = report.get("findings", [])
+
+    if isinstance(summary, dict):
+        cols = st.columns(4)
+
+        fields = [
+            ("Total findings", "total_findings"),
+            ("High severity", "high"),
+            ("Watchlist", "watchlist"),
+            ("Positive divergences", "positive_divergences"),
+        ]
+
+        for col, (label, key) in zip(cols, fields):
+            with col:
+                render_kpi(
+                    label,
+                    summary.get(key, 0),
+                    "Latest stored anomaly report",
+                    "amber" if key == "watchlist" else "jade",
+                )
+
+    st.markdown("### Detected signals")
+    display_findings(findings)
+
+    if report.get("limitations"):
+        st.markdown("### Methodology limitations")
+        for limitation in report["limitations"]:
+            st.write(f"• {limitation}")
+
+    display_report_details("Additional anomaly report details", report)
+
+
+# =========================================================
+# STRATEGIC INTELLIGENCE
+# =========================================================
+
+def render_strategic_intelligence(db, symbol):
+    render_page_header(
+        "CORPORATE STRATEGY",
+        "Strategic Intelligence",
+        "Track changes in corporate priorities, expansion, innovation, partnerships and sustainability.",
+    )
+
+    report = get_strategic_report(db, symbol)
+
+    if not report:
+        render_empty_state(
+            "No strategic analysis available",
+            "The strategic change tracker has not produced a report for this company.",
+        )
+        return
+
+    st.markdown(
+        f"**Analysis version:** {report.get('analysis_version', '—')} "
+        f"· **Status:** {report.get('report_status', '—')}"
+    )
+
+    summary = report.get("summary")
+
+    if isinstance(summary, dict):
+        st.markdown("### Strategic summary")
+        display_structured_data(summary)
+    elif summary:
+        st.write(summary)
+
+    st.markdown("### Strategic findings")
+    display_findings(report.get("findings", []))
+
+    if report.get("limitations"):
+        st.markdown("### Known limitations")
+        for limitation in report["limitations"]:
+            st.write(f"• {limitation}")
+
+    if report.get("document_references"):
+        st.markdown("### Source documents")
+        display_source_references(report["document_references"])
+
+    display_report_details("Additional strategic analysis details", report)
+
+
+# =========================================================
+# OPPORTUNITY RADAR
+# =========================================================
+
+
+def render_opportunity_radar(db):
+    render_page_header(
+        "CROSS-COMPANY INTELLIGENCE",
+        "Opportunity Radar",
+        "Identify recurring strategic themes and potential opportunities across the company universe.",
+    )
+
+    report = get_opportunity_report(db)
+
+    if not report:
+        render_empty_state(
+            "No opportunity report available",
+            "Generate the opportunity radar report to populate this workspace.",
+        )
+        return
+
+    coverage = report.get("coverage", {})
+    summary = report.get("summary", {})
+
+    if not isinstance(coverage, dict):
+        coverage = {}
+
+    if not isinstance(summary, dict):
+        summary = {}
+
+    # Participating companies may be stored as a list
+    # rather than as a numeric count.
+    participating = coverage.get("participating_companies", [])
+
+    if isinstance(participating, list):
+        participating_count = len(participating)
+        participating_symbols = participating
+    elif isinstance(participating, (int, float)):
+        participating_count = int(participating)
+        participating_symbols = []
+    else:
+        participating_count = 0
+        participating_symbols = []
+
+    registered = coverage.get("registered_companies", 0)
+
+    if not isinstance(registered, (int, float)):
+        registered = 0
+
+    st.markdown("### Coverage overview")
+
+    col1, col2, col3 = st.columns(3)
+
+    col1.metric(
+        "Registered companies",
+        int(registered),
+    )
+
+    col2.metric(
+        "Participating companies",
+        participating_count,
+    )
+
+    col3.metric(
+        "Coverage status",
+        str(report.get("overall_status", "—")).replace("_", " ").title(),
+    )
+
+    # Display actual participating company symbols.
+    if participating_symbols:
+        st.markdown("#### Participating companies")
+
+        st.write(", ".join(str(symbol) for symbol in participating_symbols))
+
+    elif participating_count == 0:
+        st.info(
+            "No companies currently have sufficient evidence "
+            "to participate in the opportunity analysis."
+        )
+
+    if registered:
+        coverage_percentage = (
+            participating_count / registered
+        ) * 100
+
+        st.progress(
+            min(coverage_percentage / 100, 1.0)
+        )
+
+        st.caption(
+            f"{coverage_percentage:.1f}% participation coverage"
+        )
+
+    st.markdown("---")
+    st.markdown("### Opportunity summary")
+
+    if summary:
+        display_structured_data(summary)
+    else:
+        st.info("No opportunity summary is available.")
+
+    st.markdown("### Identified themes")
+
+    opportunities = report.get("opportunities", [])
+
+    display_findings(opportunities)
+
+    if report.get("limitations"):
+        st.markdown("### Coverage limitations")
+
+        for limitation in report["limitations"]:
+            st.write(f"• {limitation}")
+
+    display_report_details(
+        "Additional opportunity radar details",
+        report,
+    )
+
+
+# =========================================================
+# INTELLIGENCE SCORECARD
+# =========================================================
+
+def render_scorecard(db):
+    render_page_header(
+        "COMPANY QUALITY FRAMEWORK",
+        "Company Intelligence Scorecard",
+        "A structured view of financial performance, strategic signals, risk indicators and evidence quality.",
+    )
+
+    report = get_scorecard_report(db)
+
+    if not report:
+        render_empty_state(
+            "No scorecard report available",
+            "Generate the company intelligence scorecard to populate this section.",
+        )
+        return
+
+    summary = report.get("summary", {})
+    scorecards = report.get("scorecards", [])
+
+    if isinstance(summary, dict) and summary:
+        st.markdown("### Coverage summary")
+        display_structured_data(summary)
+
+    if isinstance(scorecards, list) and scorecards:
+        rows = []
+
+        for item in scorecards:
+            if isinstance(item, dict):
+                rows.append({
+                    pretty_label(key): value
+                    for key, value in item.items()
+                    if is_scalar(value)
+                })
+
+        if rows:
+            st.markdown("### Company scorecards")
+            st.dataframe(
+                pd.DataFrame(rows),
+                use_container_width=True,
+                hide_index=True,
+            )
+
+        for item in scorecards:
+            if isinstance(item, dict):
+                symbol = item.get("company_symbol", "Company")
+
+                with st.expander(f"Scorecard details — {symbol}"):
+                    display_structured_data(item)
+
+    if report.get("limitations"):
+        st.markdown("### Scoring limitations")
+        for limitation in report["limitations"]:
+            st.write(f"• {limitation}")
+
+    st.caption(
+        "Scores are prototype intelligence indicators, not investment advice, "
+        "credit ratings or audited opinions."
+    )
+
+    display_report_details("Additional scorecard details", report)
+
+
+# =========================================================
+# EVIDENCE EXPLORER
+# =========================================================
+
+def render_evidence_explorer(db, symbol):
+    render_page_header(
+        "SOURCE TRACEABILITY",
+        "Evidence Explorer",
+        "Inspect validated evidence, original source excerpts and document page references.",
+    )
+
+    records = get_evidence_records(db, symbol, limit=250)
+    graph = get_evidence_graph_report(db)
+
+    if graph:
+        summary = graph.get("summary", {})
+        node_counts = graph.get("node_type_counts", {})
+        relationship_counts = graph.get("relationship_counts", {})
+
+        st.markdown("### Evidence graph")
+
+        col1, col2, col3 = st.columns(3)
+
+        col1.metric(
+            "Graph nodes",
+            summary.get("total_nodes", "—")
+            if isinstance(summary, dict) else "—",
+        )
+
+        col2.metric(
+            "Graph edges",
+            summary.get("total_edges", "—")
+            if isinstance(summary, dict) else "—",
+        )
+
+        col3.metric("Evidence records", len(records))
+
+        if node_counts:
+            st.markdown("#### Node types")
+            st.dataframe(
+                pd.DataFrame([
+                    {"Node type": pretty_label(k), "Count": v}
+                    for k, v in node_counts.items()
+                ]),
+                use_container_width=True,
+                hide_index=True,
+            )
+
+        if relationship_counts:
+            st.markdown("#### Relationship types")
+            st.dataframe(
+                pd.DataFrame([
+                    {"Relationship": pretty_label(k), "Count": v}
+                    for k, v in relationship_counts.items()
+                ]),
+                use_container_width=True,
+                hide_index=True,
+            )
+
+        display_report_details("Additional graph report details", graph)
+
+    st.markdown("### Validated source evidence")
+
+    if not records:
+        render_empty_state(
+            "No validated evidence records",
+            "Evidence will appear when validated extraction records are available.",
+        )
+        return
+
+    for index, record in enumerate(records, start=1):
+        metric = pretty_label(record.get("metric", "Evidence"))
+        period = record.get("period_label", "Unknown period")
+
+        with st.expander(f"{index:02d} · {metric} · {period}"):
+            st.write(
+                f"**Value:** {record.get('metric_value')} "
+                f"{record.get('unit', '')}"
+            )
+            st.write(
+                f"**PDF page index:** {record.get('page_number', '—')}"
+            )
+            st.write(
+                f"**Printed page:** "
+                f"{record.get('printed_page_number', '—')}"
+            )
+            st.write(
+                f"**Consolidation:** "
+                f"{record.get('consolidation', '—')}"
+            )
+            st.write(
+                f"**Document hash:** "
+                f"{record.get('document_sha256', '—')}"
+            )
+
+            st.markdown("**Source excerpt**")
+            excerpt = record.get(
+                "source_excerpt", "No excerpt stored."
+            )
+            st.text(excerpt)
+
+            render_document_link(record.get("source_url"))
+
+
+# =========================================================
+# AI RESEARCH
+# =========================================================
+
+def render_ai_research(db):
+    render_page_header(
+        "RESEARCH WORKSPACE",
+        "AI Research",
+        "Review evidence-first research activity and persistent follow-up sessions.",
+    )
+
+    st.info(
+        "The research engine currently uses evidence-first retrieval with an offline "
+        "mock AI provider. This interface displays persisted research records; "
+        "live API-generated answers are not enabled."
+    )
+
+    records = get_research_records(db, limit=50)
+    sessions = get_research_sessions(db, limit=50)
+
+    col1, col2 = st.columns(2)
+    col1.metric("Research records", len(records))
+    col2.metric("Research sessions", len(sessions))
+
+    st.markdown("### Previous research")
+
+    if records:
+        for index, record in enumerate(records, start=1):
+            question = record.get("question", "Research query")
+
+            with st.expander(f"{index:02d} · {question}"):
+                st.write(
+                    f"**Company:** {record.get('company_symbol', '—')}"
+                )
+                st.write(f"**Status:** {record.get('status', '—')}")
+                st.write(
+                    f"**Research version:** "
+                    f"{record.get('research_version', '—')}"
+                )
+                st.write(
+                    f"**Evidence count:** "
+                    f"{record.get('evidence_count', '—')}"
+                )
+                st.write(
+                    f"**Created:** {format_date(record.get('created_at'))}"
+                )
+
+                st.markdown("**Answer**")
+                st.write(record.get("answer", "No answer stored."))
+
+                evidence = record.get("evidence", [])
+
+                if evidence:
+                    st.markdown(
+                        f"**Evidence references · {len(evidence)} item(s)**"
+                    )
+
+                    for evidence_index, item in enumerate(
+                        evidence[:5], start=1
+                    ):
+                        with st.expander(
+                            f"Evidence reference {evidence_index}"
+                        ):
+                            display_structured_data(item)
+
+    else:
+        render_empty_state(
+            "No research history",
+            "Research queries will appear here after they are saved.",
+        )
+
+    st.markdown("### Persistent sessions")
+
+    if sessions:
+        for session in sessions:
+            with st.expander(
+                session.get(
+                    "session_title",
+                    session.get("session_id", "Session"),
+                )
+            ):
+                st.write(
+                    f"**Company:** {session.get('company_symbol', '—')}"
+                )
+                st.write(f"**Status:** {session.get('status', '—')}")
+                st.write(f"**Turns:** {session.get('turn_count', 0)}")
+                st.write(
+                    f"**Topics:** "
+                    f"{', '.join(session.get('topics', []))}"
+                )
+                st.write(
+                    f"**Updated:** {format_date(session.get('updated_at'))}"
+                )
+    else:
+        st.info("No research sessions are stored.")
+
+
+# =========================================================
+# OPERATIONS CENTRE
+# =========================================================
+
+def render_operations(db):
+    render_page_header(
+        "SYSTEM OPERATIONS",
+        "Operations Centre",
+        "Monitor document processing, agent execution and pipeline activity.",
+    )
+
+    task_status = get_task_status_counts(db)
+    tasks = get_agent_tasks(db, limit=100)
+
+    cols = st.columns(4)
+
+    for col, status, accent in zip(
+        cols,
+        ["completed", "running", "pending", "failed"],
+        ["jade", "blue", "amber", "red"],
+    ):
+        with col:
+            render_kpi(
+                status.upper(),
+                task_status.get(status, 0),
+                "Recorded task count",
+                accent,
+            )
+
+    st.markdown("### Task ledger")
+
+    if tasks:
+        rows = []
+
+        for task in tasks:
+            rows.append({
+                "Task ID": task.get("task_id"),
+                "Task type": pretty_label(task.get("task_type", "")),
+                "Company": task.get("company_symbol"),
+                "Status": task.get("status"),
+                "Attempts": task.get("attempt_count"),
+                "Module": task.get("source_module"),
+                "Created": format_date(task.get("created_at")),
+            })
+
+        st.dataframe(
+            pd.DataFrame(rows),
+            use_container_width=True,
+            hide_index=True,
+        )
+    else:
+        st.info("No agent tasks have been recorded.")
+
+    st.markdown("### Document pipeline")
+
+    filings = get_filings(db, limit=100)
+
+    if filings:
+        rows = []
+
+        for filing in filings:
+            rows.append({
+                "Company": filing.get("company_symbol"),
+                "Document": filing.get("filing_title"),
+                "Type": pretty_label(filing.get("filing_type", "")),
+                "Download": filing.get("document_status"),
+                "Extraction": filing.get(
+                    "extraction_status", "not started"
+                ),
+                "Pages": filing.get("page_count"),
+                "Latest check": filing.get(
+                    "last_download_check_status", "—"
+                ),
+            })
+
+        st.dataframe(
+            pd.DataFrame(rows),
+            use_container_width=True,
+            hide_index=True,
+        )
+    else:
+        st.info("No filing records are available.")
+
+
+# =========================================================
+# MAIN APPLICATION
+# =========================================================
+
+def main():
+    with st.sidebar:
+        render_brand()
+
+        st.markdown(
+            '<div class="cl-eyebrow">WORKSPACE</div>',
+            unsafe_allow_html=True,
+        )
+
+        selected_page = st.radio(
+            "Navigation",
+            PAGES,
+            label_visibility="collapsed",
+        )
+
+        st.markdown("---")
+
+        if st.button("Refresh dashboard", use_container_width=True):
+            st.rerun()
+
+        st.markdown("---")
+        st.caption("COMPANY LENS")
+        st.caption(f"Version {APP_VERSION}")
+        st.caption("MongoDB-backed intelligence")
+
+    client = None
+
+    try:
+        client, db = get_database_connection()
+
+        symbol = None
+
+        company_pages = [
+            "Financial Intelligence",
+            "Anomaly Detection",
+            "Strategic Intelligence",
+            "Evidence Explorer",
+        ]
+
+        if selected_page in company_pages:
+            with st.sidebar:
+                st.markdown(
+                    '<div class="cl-eyebrow">ACTIVE COMPANY</div>',
+                    unsafe_allow_html=True,
+                )
+                symbol = get_selected_company(db)
+
+        if selected_page == "Overview":
+            render_overview(db)
+
+        elif selected_page == "Company Explorer":
+            render_company_explorer(db)
+
+        elif selected_page == "Financial Intelligence":
+            render_financial_intelligence(db, symbol)
+
+        elif selected_page == "Anomaly Detection":
+            render_anomaly_detection(db, symbol)
+
+        elif selected_page == "Strategic Intelligence":
+            render_strategic_intelligence(db, symbol)
+
+        elif selected_page == "Opportunity Radar":
+            render_opportunity_radar(db)
+
+        elif selected_page == "Intelligence Scorecard":
+            render_scorecard(db)
+
+        elif selected_page == "Evidence Explorer":
+            render_evidence_explorer(db, symbol)
+
+        elif selected_page == "AI Research":
+            render_ai_research(db)
+
+        elif selected_page == "Operations Centre":
+            render_operations(db)
+
+        render_footer()
+
+    except Exception as exc:
+        st.error("The dashboard encountered an error while loading data.")
+        st.exception(exc)
+
+    finally:
+        if client is not None:
+            client.close()
+
+
+if __name__ == "__main__":
+    main()

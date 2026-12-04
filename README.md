@@ -1,0 +1,165 @@
+# Company Lens
+
+### Evidence-Driven Corporate Intelligence Platform
+
+Company Lens is a corporate intelligence and financial research platform designed to transform company filings and financial disclosures into structured, traceable and actionable business insights.
+
+It combines financial statement analysis, strategic change detection, evidence management, anomaly screening and cross-company opportunity discovery in a unified research environment.
+
+## Core Capabilities
+
+### 1. Company Registry
+- NIFTY 100 company registry.
+- MongoDB-backed company information.
+- Company metadata synchronization.
+
+### 2. Filing Discovery and Document Processing
+- Financial filing discovery.
+- Annual reports, quarterly results and financial presentations.
+- Document downloading with integrity verification.
+- SHA-256 document identification.
+- PDF text extraction and page-level storage.
+
+### 3. Financial Intelligence
+- Financial metric extraction.
+- Evidence-linked financial records.
+- Accounting identity validation.
+- Year-over-year growth analysis.
+- Profitability and margin analysis.
+- Financial anomaly screening.
+
+### 4. Strategic Intelligence
+- Strategic change tracking across annual reports.
+- Business expansion and capital allocation analysis.
+- Strategic priorities and technology innovation.
+- Partnerships, acquisitions and sustainability themes.
+- Management outlook and recurring-theme analysis.
+
+### 5. Evidence Intelligence
+- Evidence graph with company, financial, strategic and source-document relationships.
+- Source traceability.
+- Research quality evaluation.
+- Evidence-backed research retrieval.
+
+### 6. Advanced Intelligence
+- Company Intelligence Scorecard.
+- Cross-Company Opportunity Radar.
+- Agent Task Ledger.
+- Research session and follow-up memory.
+- Offline evidence-first research capabilities.
+
+## Technology Stack
+
+- **Language:** Python
+- **Frontend:** Streamlit
+- **Database:** MongoDB
+- **Document Processing:** PyMuPDF
+- **Data Analysis:** Pandas, NetworkX
+- **Web Extraction:** Requests, BeautifulSoup
+- **Configuration:** Python Dotenv
+
+## Project Structure
+
+```text
+CompanyLens/
+├── backend/
+├── config/
+├── database/
+├── frontend/
+├── intelligence/
+├── models/
+├── pipeline/
+├── scripts/
+├── utils/
+├── data/
+├── main.py
+├── requirements.txt
+├── .env.example
+├── .gitignore
+└── README.md
+```
+
+## Installation
+
+### Prerequisites
+
+- Python 3.13
+- MongoDB Atlas or a compatible MongoDB deployment
+- Git
+
+### 1. Clone the repository
+
+```bash
+git clone https://github.com/shveni-vora/company_lens.git
+cd company_lens
+```
+
+### 2. Create a virtual environment
+
+```bash
+python -m venv .venv
+```
+
+Activate it on Windows:
+
+```powershell
+.venv\Scripts\Activate.ps1
+```
+
+### 3. Install dependencies
+
+```bash
+python -m pip install --upgrade pip
+pip install -r requirements.txt
+```
+
+### 4. Configure environment variables
+
+Create a local `.env` file containing your MongoDB connection configuration.
+
+```dotenv
+MONGODB_URI=your_mongodb_connection_string
+DATABASE_NAME=Company_Lens
+```
+
+Never commit `.env` or publish actual credentials.
+
+### 5. Launch the application
+
+```bash
+python main.py
+```
+
+Alternatively:
+
+```bash
+streamlit run frontend/app.py
+```
+
+## Current Development Status
+
+Company Lens has implemented its principal intelligence modules and has undergone module-level testing using Reliance Industries disclosures.
+
+The NIFTY 100 company registry is populated. Financial extraction, validation, financial analysis, strategic analysis, evidence graph construction, scorecard generation and opportunity radar workflows have been exercised.
+
+Current development priorities include:
+
+- Expanding filing discovery and processing across companies.
+- Integrating intelligence modules into the existing dashboard.
+- Improving evidence consistency and lifecycle management.
+- Completing end-to-end testing.
+- Evaluating an offline alternative for advanced AI-assisted research.
+
+The availability and completeness of insights depend on the underlying company disclosures and verified evidence.
+
+## Important Disclaimer
+
+Company Lens is an informational corporate research and analytical platform. Its outputs are not investment recommendations, guarantees of financial performance or substitutes for independent professional judgement.
+
+## Author
+
+**Shveni Vora**
+
+Project: Company Lens
+
+Repository: https://github.com/shveni-vora/company_lens
