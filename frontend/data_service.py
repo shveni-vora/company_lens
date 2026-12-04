@@ -259,16 +259,39 @@ def get_document_page(db, document_sha256, page_number):
 
 
 def get_company_coverage(db):
-    total = safe_count(db.companies)
+    """Return distinct-company coverage at each document lifecycle stage."""
+    nifty100_total = db.companies.count_documents({
+        "nifty100_member": True
+    })
+    total = nifty100_total or safe_count(db.companies)
 
+    discovered = db.filings.distinct("company_symbol")
+    downloaded = db.filings.distinct("company_symbol", {
+        "document_status": "downloaded"
+    })
     processed = db.filings.distinct("company_symbol", {
         "extraction_status": "completed"
     })
+    failed_downloads = db.filings.distinct("company_symbol", {
+        "document_status": "download_failed"
+    })
+    failed_extractions = db.filings.distinct("company_symbol", {
+        "extraction_status": "failed"
+    })
+
+    failed = sorted(set(failed_downloads) | set(failed_extractions))
 
     return {
         "registered_companies": total,
+        "companies_with_discovered_filings": len(discovered),
+        "companies_with_downloaded_filings": len(downloaded),
         "companies_with_extracted_filings": len(processed),
-        "processed_symbols": processed,
+        "companies_with_failures": len(failed),
+        "companies_not_yet_discovered": max(0, total - len(discovered)),
+        "discovered_symbols": sorted(discovered),
+        "downloaded_symbols": sorted(downloaded),
+        "processed_symbols": sorted(processed),
+        "failed_symbols": failed,
     }
 
 
