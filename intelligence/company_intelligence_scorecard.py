@@ -528,54 +528,62 @@ def generate_company_intelligence_scorecard():
             })
         )
 
-        performance_report = db["intelligence_reports"].find_one({
-            "analysis_type": "financial_performance",
-            "company_symbol": "RELIANCE",
-        })
+        # Load the latest available report per company. The previous
+        # implementation fetched only RELIANCE and therefore produced
+        # misleadingly incomplete NIFTY 100 scorecards.
+        performance_reports = list(
+            db["intelligence_reports"].find({
+                "analysis_type": "financial_performance",
+            }).sort("generated_at", -1)
+        )
 
-        anomaly_report = db["intelligence_reports"].find_one({
-            "report_type": "financial_anomaly_detection",
-            "company_symbol": "RELIANCE",
-        })
+        anomaly_reports = list(
+            db["intelligence_reports"].find({
+                "report_type": "financial_anomaly_detection",
+            }).sort("generated_at", -1)
+        )
 
         strategic_reports = list(
             db["intelligence_reports"].find({
                 "report_type": "strategic_change_tracker",
                 "report_status": "completed",
                 "analysis_version": "1.3.0",
-                "company_symbol": "RELIANCE",
             })
         )
 
-        # Restrict scorecard inputs to the same company.
+        performance_by_company = {}
+        for item in performance_reports:
+            symbol = item.get("company_symbol")
+            if symbol:
+                performance_by_company.setdefault(symbol, item)
+
+        anomaly_by_company = {}
+        for item in anomaly_reports:
+            symbol = item.get("company_symbol")
+            if symbol:
+                anomaly_by_company.setdefault(symbol, item)
+
+        strategic_by_company = {}
+        for item in strategic_reports:
+            symbol = item.get("company_symbol")
+            if symbol:
+                strategic_by_company.setdefault(symbol, []).append(item)
+
+        financial_by_company = {}
+        for item in financial_records:
+            symbol = item.get("company_symbol")
+            if symbol:
+                financial_by_company.setdefault(symbol, []).append(item)
+
         scorecards = []
 
         for company in companies:
             symbol = company.get("symbol")
 
-            company_financial = [
-                item for item in financial_records
-                if item.get("company_symbol") == symbol
-            ]
-
-            company_performance = (
-                performance_report
-                if performance_report
-                and performance_report.get("company_symbol") == symbol
-                else None
-            )
-
-            company_anomaly = (
-                anomaly_report
-                if anomaly_report
-                and anomaly_report.get("company_symbol") == symbol
-                else None
-            )
-
-            company_strategic = [
-                report for report in strategic_reports
-                if report.get("company_symbol") == symbol
-            ]
+            company_financial = financial_by_company.get(symbol, [])
+            company_performance = performance_by_company.get(symbol)
+            company_anomaly = anomaly_by_company.get(symbol)
+            company_strategic = strategic_by_company.get(symbol, [])
 
             scorecard = build_company_scorecard(
                 company,
