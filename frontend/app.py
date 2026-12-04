@@ -491,24 +491,34 @@ def render_overview(db):
             )
 
             registered = coverage["registered_companies"]
+            discovered = coverage.get("companies_with_discovered_filings", 0)
+            downloaded = coverage.get("companies_with_downloaded_filings", 0)
             processed = coverage["companies_with_extracted_filings"]
+            failed = coverage.get("companies_with_failures", 0)
 
             percentage = (
                 processed / registered * 100
                 if registered else 0
             )
 
-            st.metric("Companies with extracted filings", processed)
+            coverage_cols = st.columns(4)
+            coverage_cols[0].metric("Registered", registered)
+            coverage_cols[1].metric("Discovered", discovered)
+            coverage_cols[2].metric("Downloaded", downloaded)
+            coverage_cols[3].metric("Page extracted", processed)
+
             st.progress(min(percentage / 100, 1.0))
 
             st.caption(
-                f"{percentage:.1f}% coverage · "
-                f"{registered} registered companies"
+                f"{percentage:.1f}% page-extraction coverage · "
+                f"{max(0, registered - discovered)} not yet discovered · "
+                f"{failed} companies with at least one failed document"
             )
 
             st.write(
-                "The current intelligence dataset is a pilot. "
-                "Registered companies are not automatically treated as researched companies."
+                "Coverage is measured from filing and extraction records, "
+                "not from registry membership alone. A company is counted as "
+                "extracted only when at least one filing has completed page extraction."
             )
 
     with right:
