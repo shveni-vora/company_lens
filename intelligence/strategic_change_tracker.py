@@ -1580,8 +1580,9 @@ def build_report(
             "not a probability or audited confidence score.",
             "PDF page numbers are 1-based physical PDF page "
             "positions, not printed page numbers.",
-            "The current implementation covers Reliance annual "
-            "reports only.",
+            "This run analyzes the company symbol selected for the current "
+            "execution; only companies with sufficient extracted annual "
+            "reports can be compared.",
         ],
 
         "generated_at": datetime.now(timezone.utc),
