@@ -275,7 +275,7 @@ def get_financial_coverage(db, symbol):
         "pending_records": pending,
         "pending_review_records": pending_review,
         "rejected_records": rejected,
-        "other_status_records": max(0, total - validated - pending - rejected),
+        "other_status_records": max(0, total - validated - pending - pending_review - rejected),
         "extracted_pages": safe_count(db.document_pages, scope),
         "extracted_evidence": evidence_total,
         "validated_evidence": safe_count(db.extracted_evidence, {
