@@ -162,7 +162,7 @@ NSE's website JSON interfaces are not a versioned public developer API and may c
 
 ## Final Project Scope and Current Status
 
-The final Company Lens submission covers **57 companies**. The original NIFTY 100 registry remains in MongoDB, but the other 43 companies are outside the current evaluation cohort. The project-scope helper identifies the 57 companies that entered the download/extraction stages; the cohort is capped at 57 and is kept consistent across the dashboard, portfolio reports and batch runner.
+The final Company Lens submission covers **57 companies**. The original NIFTY 100 registry remains in MongoDB, but the other 43 companies are outside the current evaluation cohort. The cohort is frozen to the first 57 symbols selected by the original alphabetically sorted batch run (ending at KOTAKBANK). Missing registry entries are reported; no substitute companies are silently added. The cohort is kept consistent across the dashboard, portfolio reports and batch runner.
 
 ### Financial intelligence workflow
 
