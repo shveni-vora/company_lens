@@ -144,6 +144,24 @@ def main():
         else:
             print("Evidence Graph: NOT GENERATED for the final project scope")
 
+        print("\n--- Research quality and session memory ---")
+        research_query = {
+            "$or": [
+                scoped,
+                {"company_symbol": {"$exists": False}},
+                {"company_symbol": None},
+            ]
+        }
+        print("Research records:", db.research_queries.count_documents(research_query))
+        print(
+            "Records with quality evaluation:",
+            db.research_queries.count_documents({
+                **research_query,
+                "quality_evaluation": {"$exists": True},
+            }),
+        )
+        print("Research sessions:", db.research_sessions.count_documents(research_query))
+
         print("\n--- Agent Task Ledger ---")
         task_query = {
             "$or": [
