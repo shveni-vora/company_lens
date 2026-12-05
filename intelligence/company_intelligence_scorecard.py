@@ -5,7 +5,7 @@ from database.mongodb import connect_to_mongodb
 from database.project_scope import PROJECT_SCOPE_ID, get_project_companies
 
 
-ANALYSIS_VERSION = "1.0.0"
+ANALYSIS_VERSION = "1.1.0"
 REPORT_TYPE = "company_intelligence_scorecard"
 
 WEIGHTS = {
@@ -527,6 +527,7 @@ def generate_company_intelligence_scorecard():
             db["financial_data"].find({
                 "validation_status": "validated",
                 "consolidation": "consolidated",
+                "superseded_at": {"$exists": False},
                 "company_symbol": {"$in": project_symbols},
             })
         )
@@ -678,7 +679,7 @@ def generate_company_intelligence_scorecard():
             {
                 "report_type": REPORT_TYPE,
                 "analysis_version": ANALYSIS_VERSION,
-                "scope": "nifty100_registry",
+                "scope": PROJECT_SCOPE_ID,
             },
             report,
             upsert=True,
