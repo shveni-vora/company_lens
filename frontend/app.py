@@ -670,9 +670,12 @@ def render_company_explorer(db):
             "company_symbol": symbol
         })
 
-        extracted_count = db.filings.count_documents({
+        extracted_document_count = len(db.document_pages.distinct(
+            "document_sha256",
+            {"company_symbol": symbol},
+        ))
+        extracted_page_count = db.document_pages.count_documents({
             "company_symbol": symbol,
-            "extraction_status": "completed",
         })
 
         pipeline_status = company.get("nifty100_pipeline", {})
@@ -687,14 +690,20 @@ def render_company_explorer(db):
             "Registry": company.get("registry_status"),
             "Discovery": pipeline_status.get("discovery_status", "not_started"),
             "Download": pipeline_status.get("download_status", "not_started"),
-            "Extraction": pipeline_status.get("extraction_status", "not_started"),
+            "Extraction": (
+                "completed"
+                if extracted_page_count > 0
+                else pipeline_status.get("extraction_status", "not_started")
+            ),
             "Strategic": pipeline_status.get("strategic_status", "not_started"),
             "Filings": filing_count,
-            "Extracted documents": extracted_count,
+            "Extracted documents": extracted_document_count,
+            "Extracted pages": extracted_page_count,
         })
 
+    company_df = pd.DataFrame(rows)
     st.dataframe(
-        pd.DataFrame(rows),
+        company_df,
         use_container_width=True,
         hide_index=True,
         column_config={
@@ -750,7 +759,7 @@ def render_company_explorer(db):
                             ),
                             "Status": f.get("document_status") or "Not recorded",
                             "Extraction": filing_extraction_label(f),
-                            "Pages": filing_page_count(db, f, selected),
+                            "Pages": str(filing_page_count(db, f, selected)),
                         }
                         for f in filings
                     ]),
@@ -1680,8 +1689,16 @@ def _frontend_table(records, title, empty_message, omit_fields=None):
         rows.append(row)
 
     st.caption(f"{len(records)} record(s) in this preview")
+    table_df = pd.DataFrame(rows)
+    # MongoDB fields can mix numeric values and status text. Normalize
+    # object columns so Streamlit's Arrow serializer can render every row.
+    for column in table_df.columns:
+        if table_df[column].dtype == object:
+            table_df[column] = table_df[column].map(
+                lambda value: "" if value is None else str(value)
+            )
     st.dataframe(
-        pd.DataFrame(rows),
+        table_df,
         use_container_width=True,
         hide_index=True,
     )
