@@ -113,6 +113,30 @@ def pretty_label(value):
     )
 
 
+def industry_sector_label(industry, stored_sector=None):
+    """Map source industry labels to a broad, explicitly derived sector."""
+    if stored_sector and str(stored_sector).strip().lower() not in {"unknown", "none", "n/a"}:
+        return str(stored_sector).strip()
+    value = str(industry or "").lower()
+    rules = [
+        (("bank", "financial", "insurance", "asset management", "capital market", "investment"), "Financials"),
+        (("software", "information technology", "it services", "technology"), "Information Technology"),
+        (("oil", "gas", "petroleum", "refining", "power", "electricity", "renewable energy"), "Energy & Utilities"),
+        (("pharma", "healthcare", "hospital", "diagnostic", "biotechnology"), "Healthcare"),
+        (("automobile", "auto components", "two wheel", "passenger cars"), "Automobiles"),
+        (("telecom", "telecommunication"), "Communication Services"),
+        (("fmcg", "consumer staples", "food products", "personal care"), "Consumer Staples"),
+        (("consumer durables", "retail", "e-commerce", "apparel", "hotel", "leisure"), "Consumer Discretionary"),
+        (("cement", "metals", "mining", "chemicals", "steel", "paper", "building materials"), "Materials"),
+        (("construction", "engineering", "capital goods", "industrial", "defence", "aerospace"), "Industrials"),
+        (("real estate", "realty"), "Real Estate"),
+    ]
+    for terms, sector in rules:
+        if any(term in value for term in terms):
+            return sector
+    return "Sector not classified"
+
+
 def is_scalar(value):
     return value is None or isinstance(
         value, (str, int, float, bool)
@@ -335,10 +359,15 @@ def display_source_references(references):
             )
             st.write(
                 f"**Validation:** "
-                f"{source.get('validation_status', '—')}"
+                f"{source.get('validation_status') or 'Not recorded'}"
             )
-            st.write(f"**Period:** {source.get('period', '—')}")
-            render_document_link(source.get("source_url"))
+            st.write(
+                f"**Period:** "
+                f"{source.get('period') or source.get('financial_year') or 'Not recorded'}"
+            )
+            render_document_link(
+                source.get("source_url") or source.get("document_url")
+            )
 
 
 def display_profitability_indicators(profitability):
@@ -613,8 +642,10 @@ def render_company_explorer(db):
         rows.append({
             "Company": company.get("company_name"),
             "Symbol": symbol,
-            "Industry": company.get("industry"),
-            "Sector": company.get("sector"),
+            "Industry": company.get("industry") or "Not supplied",
+            "Sector": industry_sector_label(
+                company.get("industry"), company.get("sector")
+            ),
             "Registry": company.get("registry_status"),
             "Discovery": pipeline_status.get("discovery_status", "not_started"),
             "Download": pipeline_status.get("download_status", "not_started"),
@@ -649,8 +680,11 @@ def render_company_explorer(db):
 
             col1, col2, col3 = st.columns(3)
             col1.metric("Symbol", selected)
-            col2.metric("Industry", company.get("industry") or "—")
-            col3.metric("Sector", company.get("sector") or "—")
+            col2.metric("Industry", company.get("industry") or "Not supplied")
+            col3.metric(
+                "Sector",
+                industry_sector_label(company.get("industry"), company.get("sector"))
+            )
 
             filings = get_filings(db, selected)
             st.markdown("#### Filing history")
@@ -661,10 +695,37 @@ def render_company_explorer(db):
                         {
                             "Title": f.get("filing_title"),
                             "Type": f.get("filing_type"),
-                            "Financial year": f.get("financial_year"),
-                            "Status": f.get("document_status"),
-                            "Extraction": f.get("extraction_status", "—"),
-                            "Pages": f.get("page_count"),
+                            "Financial year / period": (
+                                f.get("financial_year")
+                                or f.get("quarter_end_date")
+                                or "Not specified"
+                            ),
+                            "Status": f.get("document_status") or "Not recorded",
+                            "Extraction": (
+                                f.get("extraction_status")
+                                or (
+                                    "Not started"
+                                    if f.get("document_status") == "downloaded"
+                                    else "Waiting for download"
+                                    if f.get("document_status") == "discovered"
+                                    else "Not recorded"
+                                )
+                            ),
+                            "Pages": (
+                                f.get("page_count")
+                                or f.get("pages_extracted")
+                                or (
+                                    db.document_pages.count_documents({
+                                        "document_sha256": (
+                                            f.get("sha256")
+                                            or f.get("document_sha256")
+                                        ),
+                                        "company_symbol": selected,
+                                    })
+                                    if (f.get("sha256") or f.get("document_sha256"))
+                                    else "Not available"
+                                )
+                            ),
                         }
                         for f in filings
                     ]),
@@ -712,9 +773,16 @@ def render_financial_intelligence(db, symbol):
     )
 
     col1, col2, col3 = st.columns(3)
-    col1.metric("Validated metrics", len(df))
+    consolidation_values = sorted(
+        value for value in df.get("consolidation", pd.Series(dtype=str))
+        .dropna().astype(str).unique().tolist()
+    )
+    col1.metric("Validated metric records", len(df))
     col2.metric("Reporting periods", len(periods))
-    col3.metric("Consolidation", "Consolidated")
+    col3.metric(
+        "Consolidation",
+        ", ".join(consolidation_values) if consolidation_values else "Not recorded"
+    )
 
     st.markdown("### Financial trend explorer")
 
@@ -754,19 +822,22 @@ def render_financial_intelligence(db, symbol):
     chart_df = df[df["metric"].isin(selected_metrics)].copy()
 
     if not chart_df.empty:
-        chart_data = chart_df.pivot_table(
-            index="period_label",
-            columns="metric",
-            values="metric_value",
-            aggfunc="first",
-        ).sort_index()
-
-        chart_data.columns = [
-            metric_labels.get(c, pretty_label(c))
-            for c in chart_data.columns
-        ]
-
-        st.line_chart(chart_data, use_container_width=True)
+        # Never put unlike units (e.g. INR crore and INR/share) on one axis.
+        if "unit" not in chart_df.columns:
+            chart_df["unit"] = "Unit not recorded"
+        for unit, unit_df in chart_df.groupby("unit", dropna=False):
+            st.markdown(f"#### Trend · {unit or 'Unit not recorded'}")
+            chart_data = unit_df.pivot_table(
+                index="period_label",
+                columns="metric",
+                values="metric_value",
+                aggfunc="first",
+            ).sort_index()
+            chart_data.columns = [
+                metric_labels.get(metric, pretty_label(metric))
+                for metric in chart_data.columns
+            ]
+            st.line_chart(chart_data, use_container_width=True)
     else:
         st.info("Select one or more metrics to display the trend.")
 
@@ -976,7 +1047,10 @@ def render_opportunity_radar(db):
         participating_count = 0
         participating_symbols = []
 
-    registered = coverage.get("registered_companies", 0)
+    registered = coverage.get(
+        "registered_companies",
+        coverage.get("registered_company_count", 0),
+    )
 
     if not isinstance(registered, (int, float)):
         registered = 0
@@ -995,9 +1069,9 @@ def render_opportunity_radar(db):
         participating_count,
     )
 
-    col3.metric(
-        "Coverage status",
-        str(report.get("overall_status", "—")).replace("_", " ").title(),
+    st.caption(
+        "Coverage status: "
+        + str(report.get("overall_status", "Not recorded")).replace("_", " ").title()
     )
 
     # Display actual participating company symbols.
