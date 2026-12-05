@@ -7,8 +7,8 @@ workflow is ordered: PDF candidates -> evidence validation -> performance
 reports -> anomaly reports -> research-quality evaluations -> portfolio
 scorecard/radar/evidence graph.
 
-This script does not rerun filing discovery, downloads, PDF page extraction or
-the slow Strategic Change Tracker.
+This script does not rerun filing discovery, downloads or PDF page extraction.
+The slow Strategic Change Tracker is optional via --include-strategic.
 """
 import argparse
 from collections import Counter
@@ -91,13 +91,26 @@ def run_project_intelligence(write=False, include_strategic=False):
         )
 
         if not write:
+            strategic_summary = None
+            if include_strategic:
+                from intelligence.strategic_change_tracker import run_strategic_change_tracker
+                strategic_summary = run_strategic_change_tracker(
+                    db=db,
+                    persist=False,
+                )
             print("\nREAD-ONLY PREVIEW COMPLETE.")
             print("No database records were modified.")
+            if include_strategic:
+                print("Strategic tracker summary:", {
+                    key: value for key, value in strategic_summary.items()
+                    if key != "company_results"
+                })
             print("Re-run with --write only after MongoDB writes are restored.")
             return {
                 "companies": len(symbols),
                 "candidates": len(candidates),
                 "page_outcomes": dict(page_status),
+                "strategic_summary": strategic_summary,
                 "written": False,
             }
 
