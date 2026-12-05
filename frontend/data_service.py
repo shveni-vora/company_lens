@@ -264,7 +264,7 @@ def get_financial_coverage(db, symbol):
     })
     pending = safe_count(db.financial_data, {
         **active, "validation_status": "pending",
-    }) + pending_review
+    })
     rejected = safe_count(db.financial_data, {
         **active, "validation_status": "rejected",
     })
