@@ -58,7 +58,21 @@ METRIC_ALIASES = {
     ),
     "profit_for_the_year": (
         "profit for the year",
-        "total comprehensive income for the year",
+        "profit for the period",
+    ),
+    "share_of_profit_of_associates_and_jvs": (
+        "share of profit of associates and joint ventures",
+        "share of profit of associates",
+        "share of profit or loss of associates and joint ventures",
+    ),
+    "profit_attributable_to_owners": (
+        "profit attributable to owners of the company",
+        "owners of the company",
+    ),
+    "profit_attributable_to_nci": (
+        "profit attributable to non controlling interests",
+        "non controlling interest",
+        "non controlling interests",
     ),
     "basic_eps": (
         "basic earnings per share",
