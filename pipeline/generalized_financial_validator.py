@@ -31,12 +31,21 @@ def _same_number(left, right, tolerance=0.01):
 
 
 def _source_candidate_matches(record, page):
+    if (
+        page.get("company_symbol") != record.get("company_symbol")
+        or page.get("document_sha256") != record.get("document_sha256")
+        or page.get("page_number") != record.get("page_number")
+        or page.get("document_url") != record.get("document_url")
+    ):
+        return False
+
     candidates, _ = parse_candidate_page(page)
     return any(
         item.get("metric") == record.get("metric")
         and item.get("period_label") == record.get("period_label")
         and item.get("consolidation") == record.get("consolidation")
         and item.get("unit") == record.get("unit")
+        and item.get("source_excerpt") == record.get("source_excerpt")
         and _same_number(item.get("metric_value"), record.get("metric_value"))
         for item in candidates
     )
@@ -92,7 +101,7 @@ def validate_company(db, symbol, persist=False):
     query = {
         "company_symbol": symbol,
         "extraction_method": "page_text_table_candidate",
-        "validation_status": {"$in": ["pending", "pending_review"]},
+        "validation_status": {"$in": ["pending", "pending_review", "validated"]},
         "superseded_at": {"$exists": False},
     }
     records = list(db.financial_data.find(query))
