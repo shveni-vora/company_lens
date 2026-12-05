@@ -390,8 +390,14 @@ def serialize_graph(graph):
     return nodes, edges
 
 
-def generate_evidence_graph():
-    client, db = connect_to_mongodb()
+def generate_evidence_graph(db=None, persist=True):
+    """Build the evidence graph, optionally persisting it.
+
+    Supplying db with persist=False supports read-only dashboard rendering.
+    """
+    client = None
+    if db is None:
+        client, db = connect_to_mongodb()
 
     try:
         print("\n========== COMPANY EVIDENCE GRAPH ==========")
@@ -554,15 +560,16 @@ def generate_evidence_graph():
             ],
         }
 
-        db["intelligence_reports"].replace_one(
-            {
-                "report_type": REPORT_TYPE,
-                "analysis_version": ANALYSIS_VERSION,
-                "scope": PROJECT_SCOPE_ID,
-            },
-            report,
-            upsert=True,
-        )
+        if persist:
+            db["intelligence_reports"].replace_one(
+                {
+                    "report_type": REPORT_TYPE,
+                    "analysis_version": ANALYSIS_VERSION,
+                    "scope": PROJECT_SCOPE_ID,
+                },
+                report,
+                upsert=True,
+            )
 
         print("\nGRAPH SUMMARY")
         print("Companies with evidence:", companies_with_evidence)
@@ -576,9 +583,11 @@ def generate_evidence_graph():
         print("Analysis version:", ANALYSIS_VERSION)
 
         print("\n========== EVIDENCE GRAPH COMPLETED ==========")
+        return report
 
     finally:
-        client.close()
+        if client is not None:
+            client.close()
 
 
 if __name__ == "__main__":
