@@ -150,16 +150,16 @@ def build_radar_opportunities(evidence_items):
             coverage_status = "insufficient_company_coverage"
 
         score = (
-    calculate_opportunity_score(
-        company_count,
-        evidence_count,
-        len(periods)
-    )
-    if company_count >= MIN_COMPANIES_FOR_OPPORTUNITY
-    else None
-)
+            calculate_opportunity_score(
+                company_count,
+                evidence_count,
+                len(periods)
+            )
+            if company_count >= MIN_COMPANIES_FOR_OPPORTUNITY
+            else None
+        )
 
-    opportunities.append({
+        opportunities.append({
             "category": category,
             "theme": CATEGORY_LABELS.get(
                 category,
@@ -198,8 +198,15 @@ def build_radar_opportunities(evidence_items):
     return opportunities
 
 
-def generate_cross_company_radar():
-    client, db = connect_to_mongodb()
+def generate_cross_company_radar(db=None, persist=True):
+    """Build the 57-company radar, optionally persisting the result.
+
+    Passing an existing database handle allows the dashboard to render the
+    report in read-only mode when MongoDB writes are unavailable.
+    """
+    client = None
+    if db is None:
+        client, db = connect_to_mongodb()
 
     try:
         print("\n========== CROSS-COMPANY OPPORTUNITY RADAR ==========")
@@ -308,15 +315,17 @@ def generate_cross_company_radar():
 
         # Persist one current report per analysis version so repeated
         # batch ingestion runs remain idempotent.
-        result = db["intelligence_reports"].replace_one(
-            {
-                "report_type": "cross_company_opportunity_radar",
-                "analysis_version": ANALYSIS_VERSION,
-                "scope": PROJECT_SCOPE_ID,
-            },
-            report_document,
-            upsert=True,
-        )
+        result = None
+        if persist:
+            result = db["intelligence_reports"].replace_one(
+                {
+                    "report_type": "cross_company_opportunity_radar",
+                    "analysis_version": ANALYSIS_VERSION,
+                    "scope": PROJECT_SCOPE_ID,
+                },
+                report_document,
+                upsert=True,
+            )
 
         print("\nOverall status:", overall_status)
         print("Participating companies:", len(participating_companies))
@@ -336,12 +345,15 @@ def generate_cross_company_radar():
         print("\nReport saved successfully.")
         print(
             "MongoDB report ID:",
-            result.upserted_id or "updated existing report",
+            (result.upserted_id or "updated existing report")
+            if result is not None else "read-only preview",
         )
         print("\n========== RADAR COMPLETED ==========")
+        return report_document
 
     finally:
-        client.close()
+        if client is not None:
+            client.close()
 
 
 if __name__ == "__main__":
