@@ -370,6 +370,35 @@ def display_source_references(references):
             )
 
 
+def filing_extraction_label(filing):
+    status = filing.get("extraction_status")
+    if status:
+        return str(status).replace("_", " ").title()
+    download = filing.get("document_status")
+    if download == "downloaded":
+        return "Not started"
+    if download == "discovered":
+        return "Waiting for download"
+    if download == "download_failed":
+        return "Blocked by download failure"
+    return "Not recorded"
+
+
+def filing_page_count(db, filing, symbol=None):
+    value = filing.get("page_count") or filing.get("pages_extracted")
+    if value is not None:
+        return value
+    document_hash = filing.get("sha256") or filing.get("document_sha256")
+    if document_hash:
+        query = {"document_sha256": document_hash}
+        if symbol:
+            query["company_symbol"] = symbol
+        count = db.document_pages.count_documents(query)
+        if count:
+            return count
+    return "No page records" if filing.get("extraction_status") == "completed" else "Not extracted"
+
+
 def display_profitability_indicators(profitability):
     """Render profitability data as four visual metric cards."""
     if not isinstance(profitability, dict) or not profitability:
@@ -496,8 +525,8 @@ def render_overview(db):
     cols = st.columns(4)
 
     kpis = [
-        ("REGISTERED COMPANIES", counts.get("companies", 0),
-         "NIFTY 100 registry", "jade"),
+        ("PROJECT COMPANIES", counts.get("companies", 0),
+         "Final 57-company cohort", "jade"),
         ("DISCOVERED FILINGS", counts.get("filings", 0),
          "Documents indexed", "blue"),
         ("EXTRACTED PAGES", counts.get("document_pages", 0),
@@ -605,7 +634,7 @@ def render_company_explorer(db):
     render_page_header(
         "COMPANY DIRECTORY",
         "Company Explorer",
-        "Explore the registered corporate universe and inspect company-level filing coverage.",
+        "Explore the final 57-company project cohort and inspect company-level filing coverage.",
     )
 
     search = st.text_input(
@@ -659,6 +688,16 @@ def render_company_explorer(db):
         pd.DataFrame(rows),
         use_container_width=True,
         hide_index=True,
+        column_config={
+            "Industry": st.column_config.TextColumn(
+                "Industry", width="large",
+                help="Full industry label from the source constituent registry."
+            ),
+            "Sector": st.column_config.TextColumn(
+                "Sector", width="medium",
+                help="Broad sector derived from the source industry label."
+            ),
+        },
     )
 
     symbols = [
@@ -701,31 +740,8 @@ def render_company_explorer(db):
                                 or "Not specified"
                             ),
                             "Status": f.get("document_status") or "Not recorded",
-                            "Extraction": (
-                                f.get("extraction_status")
-                                or (
-                                    "Not started"
-                                    if f.get("document_status") == "downloaded"
-                                    else "Waiting for download"
-                                    if f.get("document_status") == "discovered"
-                                    else "Not recorded"
-                                )
-                            ),
-                            "Pages": (
-                                f.get("page_count")
-                                or f.get("pages_extracted")
-                                or (
-                                    db.document_pages.count_documents({
-                                        "document_sha256": (
-                                            f.get("sha256")
-                                            or f.get("document_sha256")
-                                        ),
-                                        "company_symbol": selected,
-                                    })
-                                    if (f.get("sha256") or f.get("document_sha256"))
-                                    else "Not available"
-                                )
-                            ),
+                            "Extraction": filing_extraction_label(f),
+                            "Pages": filing_page_count(db, f, selected),
                         }
                         for f in filings
                     ]),
@@ -929,17 +945,18 @@ def render_anomaly_detection(db, symbol):
         cols = st.columns(4)
 
         fields = [
-            ("Total findings", "total_findings"),
-            ("High severity", "high"),
-            ("Watchlist", "watchlist"),
-            ("Positive divergences", "positive_divergences"),
+            ("Total findings", ("total_findings",)),
+            ("High severity", ("high", "high_severity")),
+            ("Watchlist", ("watchlist",)),
+            ("Positive divergences", ("positive_divergences",)),
         ]
 
-        for col, (label, key) in zip(cols, fields):
+        for col, (label, keys) in zip(cols, fields):
             with col:
+                value = next((summary.get(key) for key in keys if summary.get(key) is not None), 0)
                 render_kpi(
                     label,
-                    summary.get(key, 0),
+                    value,
                     "Latest stored anomaly report",
                     "amber" if key == "watchlist" else "jade",
                 )
@@ -1458,10 +1475,8 @@ def render_operations(db):
                 "Document": filing.get("filing_title"),
                 "Type": pretty_label(filing.get("filing_type", "")),
                 "Download": filing.get("document_status"),
-                "Extraction": filing.get(
-                    "extraction_status", "not started"
-                ),
-                "Pages": filing.get("page_count"),
+                "Extraction": filing_extraction_label(filing),
+                "Pages": filing_page_count(db, filing, filing.get("company_symbol")),
                 "Latest check": filing.get(
                     "last_download_check_status", "—"
                 ),
