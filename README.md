@@ -211,6 +211,11 @@ python -m pipeline.nifty100_batch_pipeline
 
 Do not run the batch command while the MongoDB write quota remains exhausted.
 
+## Project Documentation
+
+- [Intelligence Module Guide](docs/INTELLIGENCE_MODULE_GUIDE.md)
+- Read-only final acceptance audit: `python -m intelligence.final_project_audit`
+
 ## Important Disclaimer
 
 Company Lens is an informational corporate research and analytical platform. Its outputs are not investment recommendations, guarantees of financial performance or substitutes for independent professional judgement.
