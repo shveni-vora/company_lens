@@ -849,6 +849,8 @@ def render_financial_intelligence(db, symbol):
             chart_df["unit"] = "Unit not recorded"
         if "consolidation" not in chart_df.columns:
             chart_df["consolidation"] = "Basis not recorded"
+        chart_df["unit"] = chart_df["unit"].fillna("Unit not recorded")
+        chart_df["consolidation"] = chart_df["consolidation"].fillna("Basis not recorded")
 
         identity = ["metric", "period_label", "consolidation", "unit"]
         value_counts = chart_df.groupby(identity, dropna=False)["metric_value"].nunique()
