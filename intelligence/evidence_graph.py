@@ -111,6 +111,8 @@ def add_financial_nodes(graph, company_id, records):
             validation_status=record.get("validation_status"),
             source_excerpt=record.get("source_excerpt"),
             pdf_page_index=record.get("page_number"),
+            pdf_page_reference=record.get("page_number"),
+            page_number_convention=record.get("page_number_convention"),
             printed_page_number=record.get("printed_page_number"),
         )
 
@@ -135,6 +137,8 @@ def add_financial_nodes(graph, company_id, records):
             document_id,
             "supported_by",
             pdf_page_index=record.get("page_number"),
+            pdf_page_reference=record.get("page_number"),
+            page_number_convention=record.get("page_number_convention"),
             printed_page_number=record.get("printed_page_number"),
         )
 
