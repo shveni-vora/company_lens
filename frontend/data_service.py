@@ -52,8 +52,22 @@ def get_collection_counts(db):
         "financial_data": (db.financial_data, scoped),
         "extracted_evidence": (db.extracted_evidence, scoped),
         "document_pages": (db.document_pages, scoped),
-        "research_queries": (db.research_queries, scoped),
-        "research_sessions": (db.research_sessions, scoped),
+        "research_queries": (
+            db.research_queries,
+            {"$or": [
+                scoped,
+                {"company_symbol": {"$exists": False}},
+                {"company_symbol": None},
+            ]},
+        ),
+        "research_sessions": (
+            db.research_sessions,
+            {"$or": [
+                scoped,
+                {"company_symbol": {"$exists": False}},
+                {"company_symbol": None},
+            ]},
+        ),
         "intelligence_reports": (
             db.intelligence_reports,
             {"$or": [
@@ -180,10 +194,16 @@ def get_evidence_graph_report(db):
 
 
 def get_research_records(db, symbol=None, limit=50):
-    query = _and_query(
-        _scope_query(db),
-        {"company_symbol": symbol} if symbol else {},
-    )
+    if symbol:
+        query = _and_query(_scope_query(db), {"company_symbol": symbol})
+    else:
+        query = {
+            "$or": [
+                _scope_query(db),
+                {"company_symbol": {"$exists": False}},
+                {"company_symbol": None},
+            ]
+        }
     return list(
         db.research_queries.find(query)
         .sort("created_at", -1)
@@ -192,10 +212,16 @@ def get_research_records(db, symbol=None, limit=50):
 
 
 def get_research_sessions(db, symbol=None, limit=50):
-    query = _and_query(
-        _scope_query(db),
-        {"company_symbol": symbol} if symbol else {},
-    )
+    if symbol:
+        query = _and_query(_scope_query(db), {"company_symbol": symbol})
+    else:
+        query = {
+            "$or": [
+                _scope_query(db),
+                {"company_symbol": {"$exists": False}},
+                {"company_symbol": None},
+            ]
+        }
     return list(
         db.research_sessions.find(query)
         .sort("updated_at", -1)
