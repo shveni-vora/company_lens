@@ -42,6 +42,7 @@ from frontend.data_service import (
     get_financial_coverage,
     get_strategic_coverage,
     get_company_coverage,
+    get_cohort_intelligence_coverage,
 )
 
 from frontend.components import (
@@ -1578,6 +1579,7 @@ def render_operations(db):
     extracted_symbols = set(coverage.get("processed_symbols", []))
     discovered_symbols = set(coverage.get("discovered_symbols", []))
     failed_symbols = set(coverage.get("failed_symbols", []))
+    intelligence_coverage = get_cohort_intelligence_coverage(db)
     company_rows = []
     for company in companies:
         company_symbol = company.get("symbol")
@@ -1589,6 +1591,10 @@ def render_operations(db):
             "Discovered filings": "Yes" if company_symbol in discovered_symbols else "No",
             "Page extraction": "Completed" if company_symbol in extracted_symbols else "Not completed",
             "Failures": "Yes" if company_symbol in failed_symbols else "No",
+            "Validated financial metrics": intelligence_coverage.get(company_symbol, {}).get("validated_financial_records", 0),
+            "Performance reports": intelligence_coverage.get(company_symbol, {}).get("financial_performance_reports", 0),
+            "Anomaly reports": intelligence_coverage.get(company_symbol, {}).get("anomaly_reports", 0),
+            "Strategic reports": intelligence_coverage.get(company_symbol, {}).get("strategic_reports", 0),
         })
     st.caption(
         f"{len(companies)} registered cohort companies · "
