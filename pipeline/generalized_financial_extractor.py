@@ -296,9 +296,11 @@ def build_candidates(db, symbols):
 
 
 def persist_candidates(db, candidates):
-    """Persist candidates as pending; never promote or supersede records."""
+    """Persist pending candidates without downgrading verified or superseded records."""
     financial_count = 0
     evidence_count = 0
+    skipped_verified = 0
+    skipped_superseded = 0
     for item in candidates:
         financial = dict(item)
         financial_key = {
@@ -308,6 +310,27 @@ def persist_candidates(db, candidates):
                 "metric", "period_label", "consolidation",
             )
         }
+        evidence_key = {
+            key: item.get(key)
+            for key in (
+                "document_sha256", "page_number", "metric", "period_label",
+            )
+        }
+        existing_financial = db.financial_data.find_one(financial_key)
+        existing_evidence = db.extracted_evidence.find_one(evidence_key)
+        if (
+            (existing_financial and existing_financial.get("superseded_at"))
+            or (existing_evidence and existing_evidence.get("superseded_at"))
+        ):
+            skipped_superseded += 1
+            continue
+        if (
+            (existing_financial and existing_financial.get("validation_status") == "validated")
+            or (existing_evidence and existing_evidence.get("validation_status") == "validated")
+        ):
+            skipped_verified += 1
+            continue
+
         db.financial_data.update_one(
             financial_key,
             {"$set": financial, "$setOnInsert": {"created_at": datetime.now(timezone.utc)}},
@@ -347,7 +370,12 @@ def persist_candidates(db, candidates):
             upsert=True,
         )
         evidence_count += 1
-    return {"financial_records": financial_count, "evidence_records": evidence_count}
+    return {
+        "financial_records": financial_count,
+        "evidence_records": evidence_count,
+        "skipped_verified": skipped_verified,
+        "skipped_superseded": skipped_superseded,
+    }
 
 
 def main():
