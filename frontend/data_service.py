@@ -150,6 +150,8 @@ def get_latest_report(
     report_type,
     symbol=None,
     identifier_field="report_type",
+    required_status=None,
+    analysis_version=None,
 ):
     query = {identifier_field: report_type}
     if symbol:
@@ -160,6 +162,10 @@ def get_latest_report(
         "evidence_graph",
     }:
         query["scope"] = PROJECT_SCOPE_ID
+    if required_status:
+        query["report_status"] = required_status
+    if analysis_version:
+        query["analysis_version"] = analysis_version
     return db.intelligence_reports.find_one(
         query,
         sort=[("generated_at", -1), ("created_at", -1)],
@@ -170,6 +176,8 @@ def get_financial_performance_report(db, symbol):
     report = get_latest_report(
         db, "financial_performance", symbol,
         identifier_field="analysis_type",
+        required_status="generated",
+        analysis_version="2.0.0",
     )
     if report is not None:
         return report
@@ -181,7 +189,11 @@ def get_financial_performance_report(db, symbol):
 
 
 def get_anomaly_report(db, symbol):
-    report = get_latest_report(db, "financial_anomaly_detection", symbol)
+    report = get_latest_report(
+        db, "financial_anomaly_detection", symbol,
+        required_status="completed",
+        analysis_version="2.0.0",
+    )
     if report is not None:
         return report
 
@@ -192,7 +204,11 @@ def get_anomaly_report(db, symbol):
 
 
 def get_strategic_report(db, symbol):
-    return get_latest_report(db, "strategic_change_tracker", symbol)
+    return get_latest_report(
+        db, "strategic_change_tracker", symbol,
+        required_status="completed",
+        analysis_version="1.3.0",
+    )
 
 
 def get_strategic_coverage(db, symbol):
@@ -245,8 +261,12 @@ def get_financial_coverage(db, symbol):
 
 
 def get_opportunity_report(db):
-    report = get_latest_report(db, "cross_company_opportunity_radar")
-    if report is not None:
+    report = get_latest_report(
+        db, "cross_company_opportunity_radar",
+        required_status="completed",
+        analysis_version="1.0.0",
+    )
+    if report is not None and report.get("project_scope", {}).get("registered_company_count") == len(get_project_symbols(db)):
         return report
 
     # Build a live 57-company coverage report in read-only mode.
@@ -255,8 +275,13 @@ def get_opportunity_report(db):
 
 
 def get_scorecard_report(db):
-    report = get_latest_report(db, "company_intelligence_scorecard")
-    if report is not None:
+    report = get_latest_report(
+        db, "company_intelligence_scorecard",
+        required_status="completed",
+        analysis_version="1.1.0",
+    )
+    expected = len(get_project_symbols(db))
+    if report is not None and len(report.get("scorecards", [])) == expected:
         return report
 
     # Always return one honest status row per registered cohort company.
@@ -265,8 +290,12 @@ def get_scorecard_report(db):
 
 
 def get_evidence_graph_report(db):
-    report = get_latest_report(db, "evidence_graph")
-    if report is not None:
+    report = get_latest_report(
+        db, "evidence_graph",
+        required_status="completed",
+        analysis_version="1.0.0",
+    )
+    if report is not None and report.get("project_scope", {}).get("registered_company_count") == len(get_project_symbols(db)):
         return report
 
     # Generate the graph from existing validated/accepted evidence only.
