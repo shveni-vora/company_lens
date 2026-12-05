@@ -143,13 +143,19 @@ def calculate_strategic_score(strategic_reports):
         }
 
     # Use the latest accepted comparison, not historical experimental runs.
-    latest = max(
-        strategic_reports,
-        key=lambda report: (
-            str(report.get("current_period", "")),
-            report.get("created_at") or datetime.min
+    def report_order(report):
+        created_at = report.get("created_at")
+        # MongoDB may return timezone-aware datetimes while older records
+        # or test fixtures may contain naive values. ISO strings provide a
+        # stable, comparable tie-breaker without mixing datetime types.
+        created_text = (
+            created_at.isoformat()
+            if isinstance(created_at, datetime)
+            else str(created_at or "")
         )
-    )
+        return (str(report.get("current_period", "")), created_text)
+
+    latest = max(strategic_reports, key=report_order)
 
     findings = latest.get("findings", [])
     category_results = []
