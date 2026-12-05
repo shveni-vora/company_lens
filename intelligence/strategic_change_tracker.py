@@ -25,7 +25,7 @@ from pathlib import Path
 import pymupdf as fitz
 
 from database.mongodb import connect_to_mongodb
-from database.project_scope import get_project_symbols
+from database.project_scope import PROJECT_SCOPE_ID, get_project_symbols
 
 
 # ---------------------------------------------------------
@@ -1748,7 +1748,7 @@ def run_strategic_change_tracker(company_symbol=None, db=None, persist=True):
         comparisons = sum(item["comparisons_generated"] for item in outcomes)
 
         summary = {
-            "project_scope": "company_lens_57_company_cohort",
+            "project_scope": PROJECT_SCOPE_ID,
             "cohort_companies": len(cohort_symbols),
             "companies_attempted": len(selected_symbols),
             "companies_completed": completed,
