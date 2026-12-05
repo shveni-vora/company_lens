@@ -65,7 +65,7 @@ def evaluate_research_quality(db, symbols):
     return {"evaluated": evaluated, "failed": failed}
 
 
-def run_project_intelligence(write=False):
+def run_project_intelligence(write=False, include_strategic=False):
     client, db = connect_to_mongodb()
     try:
         symbols = get_project_symbols(db)
@@ -133,10 +133,24 @@ def run_project_intelligence(write=False):
             )
 
         quality_summary = evaluate_research_quality(db, symbols)
+
+        strategic_summary = None
+        if include_strategic:
+            from intelligence.strategic_change_tracker import run_strategic_change_tracker
+            strategic_summary = run_strategic_change_tracker(
+                db=db,
+                persist=write,
+            )
+
         print("\nFinancial validation totals:", dict(validation_totals))
         print("Performance reports generated:", performance_generated)
         print("Anomaly reports generated:", anomaly_generated)
         print("Research quality evaluation:", quality_summary)
+        if strategic_summary is not None:
+            print("Strategic tracker summary:", {
+                key: value for key, value in strategic_summary.items()
+                if key != "company_results"
+            })
     finally:
         client.close()
 
@@ -165,8 +179,16 @@ def main():
         action="store_true",
         help="Persist pending candidates, validation, company and portfolio reports.",
     )
+    parser.add_argument(
+        "--include-strategic",
+        action="store_true",
+        help="Also run the slower Strategic Change Tracker across the 57-company cohort.",
+    )
     args = parser.parse_args()
-    run_project_intelligence(write=args.write)
+    run_project_intelligence(
+        write=args.write,
+        include_strategic=args.include_strategic,
+    )
 
 
 if __name__ == "__main__":
