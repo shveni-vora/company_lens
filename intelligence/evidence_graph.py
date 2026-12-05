@@ -578,7 +578,7 @@ def generate_evidence_graph(db=None, persist=True):
         print("Node types:", node_type_counts)
         print("Relationships:", relationship_counts)
 
-        print("\nReport saved successfully.")
+        print("\nReport persisted successfully." if persist else "\nRead-only graph built successfully.")
         print("Report type:", REPORT_TYPE)
         print("Analysis version:", ANALYSIS_VERSION)
 
