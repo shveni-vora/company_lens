@@ -1078,7 +1078,7 @@ def render_anomaly_detection(db, symbol):
                 )
 
     if st.session_state.get(f"anomaly_preview_error_{symbol}"):
-        st.error(st.session_state[f"anomaly_preview_error_{symbol']}")
+        st.error(st.session_state[f"anomaly_preview_error_{symbol}"])
 
     report = st.session_state.get(preview_key)
     if report is None:
