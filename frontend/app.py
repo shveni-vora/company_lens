@@ -43,6 +43,7 @@ from frontend.data_service import (
     get_strategic_coverage,
     get_company_coverage,
     get_cohort_intelligence_coverage,
+    get_frontend_data_snapshot,
 )
 
 from frontend.components import (
@@ -1651,6 +1652,138 @@ def render_operations(db):
 # MAIN APPLICATION
 # =========================================================
 
+
+
+def _frontend_table(records, title, empty_message, omit_fields=None):
+    """Render bounded MongoDB records without exposing nested Python objects."""
+    st.markdown(f"#### {title}")
+    if not records:
+        st.info(empty_message)
+        return
+
+    omit_fields = set(omit_fields or [])
+    rows = []
+    for record in records:
+        row = {}
+        for key, value in record.items():
+            if key in omit_fields:
+                continue
+            if isinstance(value, dict):
+                value = str(value)
+            elif isinstance(value, list):
+                value = ", ".join(str(item) for item in value[:8])
+            elif key.endswith("_at"):
+                value = format_date(value)
+            if isinstance(value, str) and len(value) > 260:
+                value = value[:257] + "..."
+            row[pretty_label(key)] = value
+        rows.append(row)
+
+    st.caption(f"{len(records)} record(s) in this preview")
+    st.dataframe(
+        pd.DataFrame(rows),
+        use_container_width=True,
+        hide_index=True,
+    )
+
+
+def render_live_data_workspace(db, symbol=None):
+    """Expose the actual records behind modules, even when reports are absent."""
+    snapshot = get_frontend_data_snapshot(db, symbol=symbol)
+    counts = snapshot["counts"]
+    scope_label = symbol or "All 57 cohort companies"
+
+    st.markdown("---")
+    render_page_header(
+        "LIVE SOURCE DATA",
+        "Module data workspace",
+        f"Read-only records available for {scope_label}. Pending and rejected records are labelled, not treated as validated results.",
+    )
+
+    metric_items = [
+        ("Filing records", "filings"),
+        ("Financial candidates", "financial_records"),
+        ("Extracted pages", "document_pages"),
+        ("Evidence records", "evidence_records"),
+        ("Intelligence reports", "intelligence_reports"),
+        ("Agent tasks", "agent_tasks"),
+    ]
+    cols = st.columns(3)
+    for index, (label, key) in enumerate(metric_items):
+        cols[index % 3].metric(label, counts.get(key, 0))
+
+    st.caption(
+        f"Showing bounded previews from the {snapshot['cohort_size']}-company frozen cohort. "
+        "Counts are database totals; tables show a limited sample to keep the dashboard responsive."
+    )
+
+    tabs = st.tabs([
+        "Filings & downloads",
+        "Financial records",
+        "Extracted pages",
+        "Evidence",
+        "Reports",
+        "Agent tasks",
+    ])
+
+    with tabs[0]:
+        _frontend_table(
+            snapshot["filings"],
+            "Discovered filing and download records",
+            "No filing records are stored for this selection.",
+        )
+
+    with tabs[1]:
+        _frontend_table(
+            snapshot["financial_records"],
+            "Financial candidates and validation status",
+            "No financial candidate records are stored for this selection.",
+        )
+        st.caption(
+            "Only records marked validated are used as confirmed financial results. "
+            "Pending and rejected records are shown here for traceability."
+        )
+
+    with tabs[2]:
+        pages = snapshot["document_pages"]
+        _frontend_table(
+            pages,
+            "Extracted document pages",
+            "No extracted document pages are stored for this selection.",
+            omit_fields={"page_text"},
+        )
+        for page in pages[:12]:
+            text_value = page.get("page_text") or ""
+            if text_value:
+                label = (
+                    f"{page.get('company_symbol', 'Company')} · "
+                    f"PDF page {page.get('page_number', '—')} · "
+                    f"{str(page.get('document_sha256', ''))[:12]}"
+                )
+                with st.expander(label):
+                    st.text(str(text_value)[:1800])
+
+    with tabs[3]:
+        _frontend_table(
+            snapshot["evidence_records"],
+            "Extracted evidence and validation status",
+            "No extracted evidence records are stored for this selection.",
+        )
+
+    with tabs[4]:
+        _frontend_table(
+            snapshot["intelligence_reports"],
+            "Persisted intelligence reports",
+            "No persisted intelligence reports are available yet. The other tabs show the underlying source data.",
+        )
+
+    with tabs[5]:
+        _frontend_table(
+            snapshot["agent_tasks"],
+            "Agent task ledger",
+            "No agent tasks are stored for this selection.",
+        )
+
 def main():
     with st.sidebar:
         render_brand()
@@ -1698,35 +1831,50 @@ def main():
                 )
                 symbol = get_selected_company(db)
 
-        if selected_page == "Overview":
-            render_overview(db)
+        try:
+            if selected_page == "Overview":
+                render_overview(db)
 
-        elif selected_page == "Company Explorer":
-            render_company_explorer(db)
+            elif selected_page == "Company Explorer":
+                render_company_explorer(db)
 
-        elif selected_page == "Financial Intelligence":
-            render_financial_intelligence(db, symbol)
+            elif selected_page == "Financial Intelligence":
+                render_financial_intelligence(db, symbol)
 
-        elif selected_page == "Anomaly Detection":
-            render_anomaly_detection(db, symbol)
+            elif selected_page == "Anomaly Detection":
+                render_anomaly_detection(db, symbol)
 
-        elif selected_page == "Strategic Intelligence":
-            render_strategic_intelligence(db, symbol)
+            elif selected_page == "Strategic Intelligence":
+                render_strategic_intelligence(db, symbol)
 
-        elif selected_page == "Opportunity Radar":
-            render_opportunity_radar(db)
+            elif selected_page == "Opportunity Radar":
+                render_opportunity_radar(db)
 
-        elif selected_page == "Intelligence Scorecard":
-            render_scorecard(db)
+            elif selected_page == "Intelligence Scorecard":
+                render_scorecard(db)
 
-        elif selected_page == "Evidence Explorer":
-            render_evidence_explorer(db, symbol)
+            elif selected_page == "Evidence Explorer":
+                render_evidence_explorer(db, symbol)
 
-        elif selected_page == "AI Research":
-            render_ai_research(db)
+            elif selected_page == "AI Research":
+                render_ai_research(db)
 
-        elif selected_page == "Operations Centre":
-            render_operations(db)
+            elif selected_page == "Operations Centre":
+                render_operations(db)
+
+        except Exception as page_error:
+            st.error(
+                f"{selected_page} could not load its report view. "
+                "The read-only source-data workspace is still available below."
+            )
+            st.exception(page_error)
+
+        if selected_page not in {"Overview", "Company Explorer"}:
+            try:
+                render_live_data_workspace(db, symbol)
+            except Exception as data_error:
+                st.warning("The live data workspace could not be loaded.")
+                st.exception(data_error)
 
         render_footer()
 
