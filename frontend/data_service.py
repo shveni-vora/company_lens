@@ -242,23 +242,94 @@ def get_strategic_coverage(db, symbol):
 
 
 def get_financial_coverage(db, symbol):
-    """Return transparent validated/pending/page coverage for one cohort member."""
+    """Return complete status coverage for financial candidates and evidence."""
+    if symbol not in set(get_project_symbols(db)):
+        return {
+            "total_candidates": 0, "validated_records": 0,
+            "pending_records": 0, "pending_review_records": 0,
+            "rejected_records": 0, "other_status_records": 0,
+            "extracted_pages": 0, "extracted_evidence": 0,
+            "validated_evidence": 0, "pending_evidence": 0,
+            "rejected_evidence": 0,
+        }
+
     scope = {"company_symbol": symbol}
+    active = {**scope, "superseded_at": {"$exists": False}}
+    total = safe_count(db.financial_data, active)
+    validated = safe_count(db.financial_data, {
+        **active, "validation_status": "validated",
+    })
+    pending_review = safe_count(db.financial_data, {
+        **active, "validation_status": "pending_review",
+    })
+    pending = safe_count(db.financial_data, {
+        **active, "validation_status": "pending",
+    }) + pending_review
+    rejected = safe_count(db.financial_data, {
+        **active, "validation_status": "rejected",
+    })
+    evidence_total = safe_count(db.extracted_evidence, scope)
     return {
-        "validated_records": safe_count(
-            db.financial_data,
-            {**scope, "validation_status": "validated", "superseded_at": {"$exists": False}},
-        ),
-        "pending_records": safe_count(
-            db.financial_data,
-            {**scope, "validation_status": "pending"},
-        ),
-        "rejected_records": safe_count(
-            db.financial_data,
-            {**scope, "validation_status": "rejected"},
-        ),
+        "total_candidates": total,
+        "validated_records": validated,
+        "pending_records": pending,
+        "pending_review_records": pending_review,
+        "rejected_records": rejected,
+        "other_status_records": max(0, total - validated - pending - rejected),
         "extracted_pages": safe_count(db.document_pages, scope),
-        "extracted_evidence": safe_count(db.extracted_evidence, scope),
+        "extracted_evidence": evidence_total,
+        "validated_evidence": safe_count(db.extracted_evidence, {
+            **scope, "validation_status": "validated",
+            "superseded_at": {"$exists": False},
+        }),
+        "pending_evidence": safe_count(db.extracted_evidence, {
+            **scope, "validation_status": {"$in": ["pending", "pending_review"]},
+        }),
+        "rejected_evidence": safe_count(db.extracted_evidence, {
+            **scope, "validation_status": "rejected",
+        }),
+    }
+
+
+def get_financial_extraction_preview(db, symbol, max_examples=100):
+    """Run the conservative extractor against one company without writing data."""
+    if symbol not in set(get_project_symbols(db)):
+        raise ValueError(f"{symbol} is outside the configured 57-company cohort.")
+
+    # Reuse the production parser, but avoid its database sort: preview is
+    # read-only and should not require a memory-intensive server-side sort.
+    from pipeline.generalized_financial_extractor import parse_candidate_page
+
+    query = {
+        "company_symbol": symbol,
+        "page_text": {"$type": "string"},
+        "document_sha256": {"$type": "string"},
+    }
+    projection = {
+        "_id": 0, "company_symbol": 1, "document_sha256": 1,
+        "document_url": 1, "page_number": 1, "page_text": 1,
+    }
+    outcomes = {}
+    examples = []
+    pages_scanned = 0
+    candidate_count = 0
+    cursor = db.document_pages.find(query, projection).batch_size(500)
+
+    for page in cursor:
+        pages_scanned += 1
+        candidates, status = parse_candidate_page(page)
+        outcomes[status] = outcomes.get(status, 0) + 1
+        candidate_count += len(candidates)
+        if len(examples) < max_examples:
+            examples.extend(candidates[:max_examples - len(examples)])
+
+    return {
+        "company_symbol": symbol,
+        "pages_scanned": pages_scanned,
+        "candidate_count": candidate_count,
+        "page_outcomes": outcomes,
+        "examples": examples,
+        "read_only": True,
     }
 
 
