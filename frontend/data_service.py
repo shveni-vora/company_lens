@@ -476,6 +476,67 @@ def get_company_coverage(db):
     }
 
 
+def get_cohort_intelligence_coverage(db):
+    """Aggregate actual intelligence coverage for each of the 57 companies."""
+    symbols = get_project_symbols(db)
+
+    def grouped_counts(collection, query):
+        return {
+            item["_id"]: item["count"]
+            for item in collection.aggregate([
+                {"$match": query},
+                {"$group": {"_id": "$company_symbol", "count": {"$sum": 1}}},
+            ])
+            if item.get("_id")
+        }
+
+    financial = grouped_counts(
+        db.financial_data,
+        {
+            "company_symbol": {"$in": symbols},
+            "validation_status": "validated",
+            "superseded_at": {"$exists": False},
+        },
+    )
+    performance = grouped_counts(
+        db.intelligence_reports,
+        {
+            "company_symbol": {"$in": symbols},
+            "analysis_type": "financial_performance",
+            "report_status": "generated",
+            "analysis_version": "2.0.0",
+        },
+    )
+    anomalies = grouped_counts(
+        db.intelligence_reports,
+        {
+            "company_symbol": {"$in": symbols},
+            "report_type": "financial_anomaly_detection",
+            "report_status": "completed",
+            "analysis_version": "2.0.0",
+        },
+    )
+    strategic = grouped_counts(
+        db.intelligence_reports,
+        {
+            "company_symbol": {"$in": symbols},
+            "report_type": "strategic_change_tracker",
+            "report_status": "completed",
+            "analysis_version": "1.3.0",
+        },
+    )
+
+    return {
+        symbol: {
+            "validated_financial_records": financial.get(symbol, 0),
+            "financial_performance_reports": performance.get(symbol, 0),
+            "anomaly_reports": anomalies.get(symbol, 0),
+            "strategic_reports": strategic.get(symbol, 0),
+        }
+        for symbol in symbols
+    }
+
+
 def get_dashboard_data(db):
     return {
         "counts": get_collection_counts(db),
