@@ -20,6 +20,7 @@ import streamlit as st
 import pandas as pd
 
 from frontend.styles import apply_custom_styles
+from database.sector_classification import industry_sector_label
 
 from frontend.data_service import (
     get_database_connection,
@@ -111,32 +112,6 @@ def pretty_label(value):
         replacements.get(word.lower(), word.capitalize())
         for word in words
     )
-
-
-def industry_sector_label(industry, stored_sector=None):
-    """Map source industry labels to a broad, explicitly derived sector."""
-    if stored_sector and str(stored_sector).strip().lower() not in {"unknown", "none", "n/a"}:
-        return str(stored_sector).strip()
-    value = str(industry or "").lower()
-    rules = [
-        (("bank", "financial", "insurance", "asset management", "capital market", "investment"), "Financials"),
-        (("software", "information technology", "it services", "technology"), "Information Technology"),
-        (("oil", "gas", "petroleum", "refining", "power", "electricity", "renewable energy"), "Energy & Utilities"),
-        (("pharma", "healthcare", "hospital", "diagnostic", "biotechnology"), "Healthcare"),
-        (("automobile", "auto components", "two wheel", "passenger cars"), "Automobiles"),
-        (("telecom", "telecommunication"), "Communication Services"),
-        (("fmcg", "fast moving consumer goods", "consumer staples", "food products", "personal care", "household products"), "Consumer Staples"),
-        (("consumer durables", "consumer services", "retail", "e-commerce", "apparel", "textile", "hotel", "leisure", "tourism"), "Consumer Discretionary"),
-        (("cement", "metals", "mining", "chemicals", "agrochem", "fertilizer", "steel", "paper", "building materials", "construction materials"), "Materials"),
-        (("construction", "engineering", "capital goods", "industrial", "defence", "aerospace", "logistics", "shipping", "trading"), "Industrials"),
-        (("real estate", "realty"), "Real Estate"),
-        (("media", "entertainment"), "Communication Services"),
-        (("diversified",), "Diversified"),
-    ]
-    for terms, sector in rules:
-        if any(term in value for term in terms):
-            return sector
-    return "Sector not classified"
 
 
 def is_scalar(value):
