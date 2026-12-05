@@ -1,24 +1,75 @@
-"""Shared project-scope helpers for the 57-company Company Lens submission.
+"""Stable 57-company cohort definition for the Company Lens final project.
 
-The source registry remains intact. The final project cohort is derived from
-companies that have entered the download/extraction pipeline, capped at the
-first 57 symbols in stable alphabetical order. If stage metadata is unavailable
-(e.g. on a clean installation), the first 57 registered companies are used.
+The symbols below are the first 57 companies selected by the original
+alphabetically sorted batch run, which reached KOTAKBANK before the Atlas
+write-quota stop. The complete 100-company registry remains untouched.
 """
-from __future__ import annotations
-
 PROJECT_COMPANY_LIMIT = 57
 PROJECT_SCOPE_ID = "company_lens_57_company_cohort"
 
+PROJECT_COMPANY_SYMBOLS = (
+    "ABB",
+    "ADANIENSOL",
+    "ADANIENT",
+    "ADANIGREEN",
+    "ADANIPORTS",
+    "ADANIPOWER",
+    "AMBUJACEM",
+    "APOLLOHOSP",
+    "ASIANPAINT",
+    "AXISBANK",
+    "BAJAJ-AUTO",
+    "BAJAJFINSV",
+    "BAJAJHLDNG",
+    "BAJFINANCE",
+    "BANKBARODA",
+    "BEL",
+    "BHARTIARTL",
+    "BOSCHLTD",
+    "BPCL",
+    "BRITANNIA",
+    "BSE",
+    "CANBK",
+    "CGPOWER",
+    "CHOLAFIN",
+    "CIPLA",
+    "COALINDIA",
+    "CUMMINSIND",
+    "DIVISLAB",
+    "DLF",
+    "DMART",
+    "DRREDDY",
+    "EICHERMOT",
+    "ENRIN",
+    "ETERNAL",
+    "GAIL",
+    "GODREJCP",
+    "GRASIM",
+    "HAL",
+    "HCLTECH",
+    "HDFCAMC",
+    "HDFCBANK",
+    "HDFCLIFE",
+    "HINDALCO",
+    "HINDUNILVR",
+    "HINDZINC",
+    "HYUNDAI",
+    "ICICIBANK",
+    "IDEA",
+    "INDIGO",
+    "INFY",
+    "IOC",
+    "IRFC",
+    "ITC",
+    "JINDALSTEL",
+    "JIOFIN",
+    "JSWSTEEL",
+    "KOTAKBANK",
+)
+
 
 def get_project_companies(db):
-    """Return the stable 57-company project cohort without altering MongoDB."""
-    staged_query = {
-        "$or": [
-            {"nifty100_pipeline.download_status": {"$exists": True}},
-            {"nifty100_pipeline.extraction_status": {"$exists": True}},
-        ]
-    }
+    """Return only the explicitly frozen cohort members found in MongoDB."""
     projection = {
         "_id": 0,
         "symbol": 1,
@@ -27,30 +78,25 @@ def get_project_companies(db):
         "sector": 1,
         "nifty100_pipeline": 1,
     }
-    staged = list(
-        db.companies.find(staged_query, projection).sort("symbol", 1)
-        .limit(PROJECT_COMPANY_LIMIT)
-    )
-    if len(staged) == PROJECT_COMPANY_LIMIT:
-        return staged
-
-    # On an incomplete/stale stage inventory, prefer the actual staged
-    # companies and fill the remaining slots from the stable registry order.
-    if staged:
-        seen = {item.get("symbol") for item in staged}
-        remaining = list(
-            db.companies.find(
-                {"symbol": {"$nin": list(seen)}},
-                projection,
-            ).sort("symbol", 1).limit(PROJECT_COMPANY_LIMIT - len(staged))
+    records = list(
+        db.companies.find(
+            {"symbol": {"$in": list(PROJECT_COMPANY_SYMBOLS)}},
+            projection,
         )
-        return (staged + remaining)[:PROJECT_COMPANY_LIMIT]
-
-    return list(
-        db.companies.find({}, projection)
-        .sort("symbol", 1)
-        .limit(PROJECT_COMPANY_LIMIT)
     )
+    by_symbol = {
+        item.get("symbol"): item
+        for item in records
+        if item.get("symbol")
+    }
+    # Preserve the original batch selection order. Missing registry members
+    # remain missing and are reported by the acceptance audit; no substitute
+    # company is silently added.
+    return [
+        by_symbol[symbol]
+        for symbol in PROJECT_COMPANY_SYMBOLS
+        if symbol in by_symbol
+    ]
 
 
 def get_project_symbols(db):
