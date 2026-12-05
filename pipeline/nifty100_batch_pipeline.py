@@ -30,6 +30,7 @@ import requests
 from pymongo import UpdateOne
 
 from database.mongodb import connect_to_mongodb
+from database.project_scope import get_project_companies
 
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -504,27 +505,21 @@ def update_company_stage(db, symbol, **fields):
 
 
 def load_nifty100_companies(db):
-    companies = list(
-        db.companies.find(
-            {"nifty100_member": True},
-            {"_id": 0, "symbol": 1, "company_name": 1, "industry": 1},
-        ).sort("symbol", 1)
-    )
+    """Load only the 57-company final project cohort.
 
-    if not companies:
-        companies = list(
-            db.companies.find(
-                {},
-                {"_id": 0, "symbol": 1, "company_name": 1, "industry": 1},
-            ).sort("symbol", 1)
-        )
-
+    The remaining registered companies stay in MongoDB but are not processed
+    by the final-project batch pipeline.
+    """
     return [
-        company for company in companies
+        {
+            "symbol": company["symbol"],
+            "company_name": company.get("company_name"),
+            "industry": company.get("industry"),
+        }
+        for company in get_project_companies(db)
         if isinstance(company.get("symbol"), str)
         and company["symbol"].strip()
     ]
-
 
 def discover_one_company(session, db, company):
     symbol = company["symbol"].strip().upper()
@@ -691,8 +686,8 @@ def run_batch_pipeline(
                 "No registered companies found. Run the NIFTY 100 registry update first."
             )
 
-        print("\n========== NIFTY 100 COMPANY PIPELINE ==========")
-        print("Companies selected:", len(companies))
+        print("\n========== COMPANY LENS 57-COMPANY PROJECT PIPELINE ==========")
+        print("Project cohort companies selected:", len(companies))
         print("Discovery source: NSE public corporate filings")
         print("Current financial year:", current_financial_year_label())
 
