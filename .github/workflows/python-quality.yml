@@ -6,6 +6,7 @@ on:
       - final-57-company-integration
   pull_request:
     branches:
+      - final-57-company-integration
       - github-staging
 
 jobs:
