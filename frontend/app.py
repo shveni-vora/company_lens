@@ -1642,7 +1642,7 @@ def render_operations(db):
                 "Type": pretty_label(filing.get("filing_type", "")),
                 "Download": filing.get("document_status"),
                 "Extraction": filing_extraction_label(filing),
-                "Pages": filing_page_count(db, filing, filing.get("company_symbol")),
+                "Pages": str(filing_page_count(db, filing, filing.get("company_symbol"))),
                 "Latest check": filing.get(
                     "last_download_check_status", "—"
                 ),
