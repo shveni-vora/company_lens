@@ -2,7 +2,7 @@
 
 ## Final project scope
 
-The final submission is a **57-company cohort**. The full NIFTY 100 registry remains in MongoDB, but the other 43 companies are not counted in this project's coverage, scorecard or opportunity denominator. The same project-scope helper is used by the dashboard, portfolio reports, and default batch runner.
+The final submission is a **57-company cohort**. The full NIFTY 100 registry remains in MongoDB, but the other 43 companies are not counted in this project's coverage, scorecard or opportunity denominator. The cohort is frozen to the first 57 symbols selected by the original alphabetically sorted batch run, ending at KOTAKBANK. Missing registry entries are reported; no substitute companies are silently added. The same project-scope helper is used by the dashboard, portfolio reports, and default batch runner.
 
 A company may be registered in the cohort while having incomplete filings, extracted pages, financial metrics or strategic reports. Those gaps are displayed as coverage limitations; they are not converted into fabricated values or zero scores.
 
