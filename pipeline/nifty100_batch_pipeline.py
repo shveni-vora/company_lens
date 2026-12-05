@@ -428,6 +428,35 @@ def announcement_filings(session, company):
     return filings
 
 
+def mongo_compatible_value(value):
+    """
+    Convert Python date values to BSON-compatible UTC datetimes.
+
+    PyMongo supports datetime.datetime but not datetime.date. Keep existing
+    datetimes unchanged and recursively normalize nested values so future
+    metadata fields cannot reintroduce this write failure.
+    """
+    if isinstance(value, datetime):
+        return value
+    if isinstance(value, date):
+        return datetime(
+            value.year,
+            value.month,
+            value.day,
+            tzinfo=timezone.utc,
+        )
+    if isinstance(value, dict):
+        return {
+            key: mongo_compatible_value(item)
+            for key, item in value.items()
+        }
+    if isinstance(value, list):
+        return [mongo_compatible_value(item) for item in value]
+    if isinstance(value, tuple):
+        return tuple(mongo_compatible_value(item) for item in value)
+    return value
+
+
 def save_discovered_filings(db, filings):
     """Idempotently upsert discovered filing metadata."""
     if not filings:
@@ -438,11 +467,11 @@ def save_discovered_filings(db, filings):
     operations = []
     for filing in filings:
         url = filing["document_url"]
-        fields = {
+        fields = mongo_compatible_value({
             key: value
             for key, value in filing.items()
             if key not in ("document_status", "processing_status")
-        }
+        })
         operations.append(
             UpdateOne(
                 {"document_url": url},
