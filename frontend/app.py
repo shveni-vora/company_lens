@@ -844,11 +844,43 @@ def render_financial_intelligence(db, symbol):
     chart_df = df[df["metric"].isin(selected_metrics)].copy()
 
     if not chart_df.empty:
-        # Never put unlike units (e.g. INR crore and INR/share) on one axis.
+        # A chart must not combine unlike units or consolidation bases.
         if "unit" not in chart_df.columns:
             chart_df["unit"] = "Unit not recorded"
-        for unit, unit_df in chart_df.groupby("unit", dropna=False):
-            st.markdown(f"#### Trend · {unit or 'Unit not recorded'}")
+        if "consolidation" not in chart_df.columns:
+            chart_df["consolidation"] = "Basis not recorded"
+
+        identity = ["metric", "period_label", "consolidation", "unit"]
+        value_counts = chart_df.groupby(identity, dropna=False)["metric_value"].nunique()
+        conflict_keys = set(
+            key for key, count in value_counts.items() if count > 1
+        )
+        if conflict_keys:
+            st.warning(
+                f"{len(conflict_keys)} metric-period combination(s) have conflicting "
+                "validated values across source documents. They are excluded from the trend chart "
+                "until reviewed; the source records remain visible below."
+            )
+            conflict_mask = chart_df.apply(
+                lambda row: (
+                    row["metric"], row["period_label"],
+                    row["consolidation"], row["unit"]
+                ) in conflict_keys,
+                axis=1,
+            )
+            chart_df = chart_df.loc[~conflict_mask].copy()
+
+        # Equal-value duplicate records are safe to collapse for plotting.
+        chart_df = chart_df.drop_duplicates(
+            subset=identity + ["metric_value"],
+            keep="first",
+        )
+        for (unit, basis), unit_df in chart_df.groupby(
+            ["unit", "consolidation"], dropna=False
+        ):
+            unit_label = "Unit not recorded" if pd.isna(unit) or not unit else str(unit)
+            basis_label = "Basis not recorded" if pd.isna(basis) or not basis else str(basis)
+            st.markdown(f"#### Trend · {unit_label} · {basis_label}")
             chart_data = unit_df.pivot_table(
                 index="period_label",
                 columns="metric",
@@ -859,7 +891,10 @@ def render_financial_intelligence(db, symbol):
                 metric_labels.get(metric, pretty_label(metric))
                 for metric in chart_data.columns
             ]
-            st.line_chart(chart_data, use_container_width=True)
+            if not chart_data.empty:
+                st.line_chart(chart_data, use_container_width=True)
+        if chart_df.empty:
+            st.info("No unambiguous metric-period values remain for plotting.")
     else:
         st.info("Select one or more metrics to display the trend.")
 
@@ -875,6 +910,9 @@ def render_financial_intelligence(db, symbol):
         "period_label",
         "metric_value",
         "unit",
+        "consolidation",
+        "document_sha256",
+        "document_url",
         "page_number",
         "page_number_convention",
         "printed_page_number",
@@ -891,6 +929,9 @@ def render_financial_intelligence(db, symbol):
             "period_label": "Period",
             "metric_value": "Value",
             "unit": "Unit",
+            "consolidation": "Basis",
+            "document_sha256": "Document SHA-256",
+            "document_url": "Source URL",
             "page_number": "PDF page reference",
             "page_number_convention": "Page convention",
             "printed_page_number": "Printed page",
