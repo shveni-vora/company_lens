@@ -93,6 +93,34 @@ Use `python -m pipeline.run_project_intelligence` for a read-only preview. After
 
 This command does not repeat filing discovery, downloads, PDF page extraction or Strategic Change Tracker scans. It is designed to complete the intelligence layer from the already stored page archive and report records.
 
+## Dashboard read-only module behavior
+
+The dashboard can build the following portfolio reports in memory when a current
+57-company report is not already stored:
+
+- Opportunity Radar aggregates accepted Strategic Change Tracker v1.3.0 reports.
+- Company Intelligence Scorecard builds one status row for every registered
+  cohort company and leaves unavailable component/overall scores unset.
+- Evidence Explorer builds the graph from validated consolidated financial
+  records, accepted strategic reports and anomaly findings.
+- Financial Intelligence and Anomaly Detection can derive their current
+  analysis from validated records without persisting a report.
+
+These dashboard fallbacks are read-only. They do not create, replace, delete or
+otherwise mutate MongoDB records, and they remain usable while Atlas writes are
+blocked. Existing persisted reports are reused only when their analysis version
+and 57-company scope are current.
+
+Strategic Change Tracker findings are not synthesized from registry metadata.
+If a company has no accepted strategic report, the workspace displays its
+annual-report extraction and report coverage rather than inventing findings.
+The AI Research workspace remains a persisted-record viewer while paid API
+research is on hold.
+
+A registered cohort member is not automatically a processed company. All
+portfolio reports use the frozen 57-company denominator, while scores and
+findings depend on evidence that has actually been extracted and validated.
+
 ## Operational caution
 
 The MongoDB Atlas cluster previously reached its 512 MB write quota. Existing records were preserved, but writes were blocked. Until write access is restored:
