@@ -22,10 +22,8 @@ def get_database_connection():
 
 
 def safe_count(collection, query=None):
-    try:
-        return collection.count_documents(query or {})
-    except Exception:
-        return 0
+    """Count matching records without disguising database errors as zero."""
+    return collection.count_documents(query or {})
 
 
 def _scope_query(db, field="company_symbol"):
@@ -445,10 +443,12 @@ def get_company_coverage(db):
             {"company_symbol": {"$in": symbols}, "document_status": "downloaded"},
         ))
     )
+    # Page records are authoritative evidence that extraction produced output.
+    # Filing status can be stale or unset after successful page extraction.
     processed = sorted(
-        set(db.filings.distinct(
+        set(db.document_pages.distinct(
             "company_symbol",
-            {"company_symbol": {"$in": symbols}, "extraction_status": "completed"},
+            {"company_symbol": {"$in": symbols}},
         ))
     )
     failed_downloads = set(db.filings.distinct(
