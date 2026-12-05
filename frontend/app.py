@@ -1199,7 +1199,11 @@ def render_opportunity_radar(db, symbol=None):
     render_page_header(
         "CROSS-COMPANY INTELLIGENCE",
         "Opportunity Radar",
-        "Identify recurring strategic themes and potential opportunities across the company universe.",
+        (
+            f"Explore strategic themes connected to {symbol}, with peer evidence retained for comparison."
+            if symbol else
+            "Identify recurring strategic themes and potential opportunities across the company universe."
+        ),
     )
 
     report = get_opportunity_report(db)
@@ -1280,7 +1284,7 @@ def render_opportunity_radar(db, symbol=None):
     if not isinstance(registered, (int, float)):
         registered = 0
 
-    st.markdown("### Coverage overview")
+    st.markdown("### Cohort-wide coverage overview")
 
     col1, col2, col3 = st.columns(3)
 
@@ -1299,11 +1303,17 @@ def render_opportunity_radar(db, symbol=None):
         + str(report.get("overall_status", "Not recorded")).replace("_", " ").title()
     )
 
-    # Display actual participating company symbols.
+    # Display actual peer participants while retaining the cohort denominator.
+    if symbol:
+        participating_symbols = [
+            peer for peer in participating_symbols if peer != symbol
+        ]
     if participating_symbols:
-        st.markdown("#### Participating companies")
-
-        st.write(", ".join(str(symbol) for symbol in participating_symbols))
+        st.markdown(
+            "#### Peer companies contributing evidence"
+            if symbol else "#### Participating companies"
+        )
+        st.write(", ".join(str(peer) for peer in participating_symbols))
 
     elif participating_count == 0:
         st.info(
@@ -1348,9 +1358,15 @@ def render_opportunity_radar(db, symbol=None):
         for limitation in report["limitations"]:
             st.write(f"• {limitation}")
 
+    report_details = {
+        key: value for key, value in report.items()
+        if key != "opportunities"
+    }
+    if symbol:
+        report_details["selected_company_themes"] = opportunities
     display_report_details(
         "Additional opportunity radar details",
-        report,
+        report_details,
     )
 
 
@@ -1604,13 +1620,13 @@ def render_ai_research(db, symbol=None):
     render_page_header(
         "RESEARCH WORKSPACE",
         "AI Research",
-        "Review evidence-first research activity and persistent follow-up sessions.",
+        "Ask company-specific questions and review evidence-first research history and follow-up sessions.",
     )
 
     st.info(
-        "The research engine currently uses evidence-first retrieval with an offline "
-        "mock AI provider. This interface displays persisted research records; "
-        "live API-generated answers are not enabled."
+        "Research uses the existing evidence-first engine and offline mock AI orchestration. "
+        "Paid live-API-generated answers are not enabled; factual responses are grounded in "
+        "stored financial, strategic and anomaly evidence."
     )
     if symbol:
         st.caption(f"Active company filter: {symbol}")
