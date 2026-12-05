@@ -87,6 +87,12 @@ Candidate values are written as pending only. The generalized validator re-parse
 
 **Structured XBRL ingestion is not yet implemented.** The current generalized fallback is extracted PDF page text. Do not describe the current build as XBRL-enabled.
 
+## One-command intelligence refresh
+
+Use `python -m pipeline.run_project_intelligence` for a read-only preview. After MongoDB write access is restored, `python -m pipeline.run_project_intelligence --write` performs the ordered financial candidate, validation, performance, anomaly and research-quality steps, then refreshes the Scorecard, Opportunity Radar and Evidence Graph.
+
+This command does not repeat filing discovery, downloads, PDF page extraction or Strategic Change Tracker scans. It is designed to complete the intelligence layer from the already stored page archive and report records.
+
 ## Operational caution
 
 The MongoDB Atlas cluster previously reached its 512 MB write quota. Existing records were preserved, but writes were blocked. Until write access is restored:
