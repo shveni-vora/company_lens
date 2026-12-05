@@ -10,6 +10,15 @@ from pipeline.generalized_financial_extractor import (
     extract_periods,
     parse_candidate_page,
 )
+from database.project_scope import PROJECT_COMPANY_LIMIT, PROJECT_COMPANY_SYMBOLS
+
+
+class ProjectScopeTests(unittest.TestCase):
+    def test_project_cohort_is_exactly_57_unique_symbols(self):
+        self.assertEqual(PROJECT_COMPANY_LIMIT, 57)
+        self.assertEqual(len(PROJECT_COMPANY_SYMBOLS), 57)
+        self.assertEqual(len(set(PROJECT_COMPANY_SYMBOLS)), 57)
+        self.assertEqual(PROJECT_COMPANY_SYMBOLS[-1], "KOTAKBANK")
 
 
 class GeneralizedFinancialExtractorTests(unittest.TestCase):
