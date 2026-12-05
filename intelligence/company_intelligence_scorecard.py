@@ -513,8 +513,14 @@ def build_company_scorecard(
     }
 
 
-def generate_company_intelligence_scorecard():
-    client, db = connect_to_mongodb()
+def generate_company_intelligence_scorecard(db=None, persist=True):
+    """Build all 57 cohort rows, optionally persisting the report.
+
+    Passing a database handle with persist=False is safe for dashboard reads.
+    """
+    client = None
+    if db is None:
+        client, db = connect_to_mongodb()
 
     try:
         print("\n========== COMPANY INTELLIGENCE SCORECARD ==========")
@@ -675,15 +681,16 @@ def generate_company_intelligence_scorecard():
         }
 
         # One current NIFTY 100 scorecard report per analysis version.
-        db["intelligence_reports"].replace_one(
-            {
-                "report_type": REPORT_TYPE,
-                "analysis_version": ANALYSIS_VERSION,
-                "scope": PROJECT_SCOPE_ID,
-            },
-            report,
-            upsert=True,
-        )
+        if persist:
+            db["intelligence_reports"].replace_one(
+                {
+                    "report_type": REPORT_TYPE,
+                    "analysis_version": ANALYSIS_VERSION,
+                    "scope": PROJECT_SCOPE_ID,
+                },
+                report,
+                upsert=True,
+            )
 
         print("\nSCORECARD SUMMARY")
         print("Scored companies:", len(scored))
@@ -703,9 +710,11 @@ def generate_company_intelligence_scorecard():
         print("Report type:", REPORT_TYPE)
         print("Analysis version:", ANALYSIS_VERSION)
         print("\n========== SCORECARD COMPLETED ==========")
+        return report
 
     finally:
-        client.close()
+        if client is not None:
+            client.close()
 
 
 if __name__ == "__main__":
