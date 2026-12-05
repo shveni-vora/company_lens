@@ -125,11 +125,13 @@ def industry_sector_label(industry, stored_sector=None):
         (("pharma", "healthcare", "hospital", "diagnostic", "biotechnology"), "Healthcare"),
         (("automobile", "auto components", "two wheel", "passenger cars"), "Automobiles"),
         (("telecom", "telecommunication"), "Communication Services"),
-        (("fmcg", "consumer staples", "food products", "personal care"), "Consumer Staples"),
-        (("consumer durables", "retail", "e-commerce", "apparel", "hotel", "leisure"), "Consumer Discretionary"),
-        (("cement", "metals", "mining", "chemicals", "steel", "paper", "building materials"), "Materials"),
-        (("construction", "engineering", "capital goods", "industrial", "defence", "aerospace"), "Industrials"),
+        (("fmcg", "fast moving consumer goods", "consumer staples", "food products", "personal care", "household products"), "Consumer Staples"),
+        (("consumer durables", "consumer services", "retail", "e-commerce", "apparel", "textile", "hotel", "leisure", "tourism"), "Consumer Discretionary"),
+        (("cement", "metals", "mining", "chemicals", "agrochem", "fertilizer", "steel", "paper", "building materials", "construction materials"), "Materials"),
+        (("construction", "engineering", "capital goods", "industrial", "defence", "aerospace", "logistics", "shipping", "trading"), "Industrials"),
         (("real estate", "realty"), "Real Estate"),
+        (("media", "entertainment"), "Communication Services"),
+        (("diversified",), "Diversified"),
     ]
     for terms, sector in rules:
         if any(term in value for term in terms):
