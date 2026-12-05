@@ -39,6 +39,9 @@ from frontend.data_service import (
     get_agent_tasks,
     get_task_status_counts,
     get_evidence_records,
+    get_financial_coverage,
+    get_strategic_coverage,
+    get_company_coverage,
 )
 
 from frontend.components import (
@@ -775,9 +778,21 @@ def render_financial_intelligence(db, symbol):
     report = get_financial_performance_report(db, symbol)
 
     if not records:
-        render_empty_state(
-            "No validated financial records",
-            "Financial metrics will appear here after successful extraction and validation.",
+        coverage = get_financial_coverage(db, symbol) if symbol else {}
+        st.info(
+            "No validated financial metrics are currently available for this company. "
+            "Unvalidated or incomplete candidates are not presented as confirmed financial results."
+        )
+        cols = st.columns(5)
+        for col, label, key in zip(
+            cols,
+            ["Validated metrics", "Pending candidates", "Rejected candidates", "Extracted pages", "Evidence records"],
+            ["validated_records", "pending_records", "rejected_records", "extracted_pages", "extracted_evidence"],
+        ):
+            col.metric(label, coverage.get(key, 0))
+        st.caption(
+            "This workspace is restricted to the frozen 57-company cohort. "
+            "A company being registered does not imply that its financial records have been extracted and validated."
         )
         return
 
@@ -1047,9 +1062,19 @@ def render_strategic_intelligence(db, symbol):
     report = get_strategic_report(db, symbol)
 
     if not report:
-        render_empty_state(
-            "No strategic analysis available",
-            "The strategic change tracker has not produced a report for this company.",
+        coverage = get_strategic_coverage(db, symbol) if symbol else {}
+        st.info(
+            "No completed Strategic Change Tracker report is stored for this company. "
+            "No strategic findings are fabricated from registry or filing metadata."
+        )
+        c1, c2, c3, c4 = st.columns(4)
+        c1.metric("Companies in project cohort", coverage.get("cohort_companies", 57))
+        c2.metric("Extracted annual reports", coverage.get("company_annual_reports_extracted", 0))
+        c3.metric("Company strategic reports", coverage.get("company_strategic_reports", 0))
+        c4.metric("Cohort strategic reports", coverage.get("cohort_strategic_reports", 0))
+        st.caption(
+            "Strategic analysis requires comparable annual-report source documents. "
+            "This module will display evidence-backed findings when the tracker has completed successfully."
         )
         return
 
@@ -1543,6 +1568,33 @@ def render_operations(db):
         )
     else:
         st.info("No agent tasks have been recorded.")
+
+    st.markdown("### 57-company processing coverage")
+
+    companies = get_companies(db)
+    coverage = get_company_coverage(db)
+    extracted_symbols = set(coverage.get("processed_symbols", []))
+    discovered_symbols = set(coverage.get("discovered_symbols", []))
+    failed_symbols = set(coverage.get("failed_symbols", []))
+    company_rows = []
+    for company in companies:
+        company_symbol = company.get("symbol")
+        pipeline = company.get("nifty100_pipeline", {})
+        company_rows.append({
+            "Company": company.get("company_name"),
+            "Symbol": company_symbol,
+            "Discovery": pipeline.get("discovery_status", "not_started"),
+            "Discovered filings": "Yes" if company_symbol in discovered_symbols else "No",
+            "Page extraction": "Completed" if company_symbol in extracted_symbols else "Not completed",
+            "Failures": "Yes" if company_symbol in failed_symbols else "No",
+        })
+    st.caption(
+        f"{len(companies)} registered cohort companies · "
+        f"{len(discovered_symbols)} with discovered filings · "
+        f"{len(extracted_symbols)} with extracted filings"
+    )
+    if company_rows:
+        st.dataframe(pd.DataFrame(company_rows), use_container_width=True, hide_index=True)
 
     st.markdown("### Document pipeline")
 
