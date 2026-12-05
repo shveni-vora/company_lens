@@ -8,13 +8,14 @@ It combines financial statement analysis, strategic change detection, evidence m
 
 ## Core Capabilities
 
-### 1. Company Registry
-- NIFTY 100 company registry.
-- MongoDB-backed company information.
-- Company metadata synchronization.
+### 1. Company Registry and Project Cohort
+- The complete NIFTY 100 registry remains preserved in MongoDB.
+- The final submission scope is the defined 57-company processing cohort.
+- Dashboard, company-level reports and the default batch runner use the same cohort.
+- MongoDB-backed company information and metadata synchronization.
 
 ### 2. Filing Discovery and Document Processing
-- Multi-company filing discovery across the NIFTY 100 universe.
+- Multi-company filing discovery across the final 57-company project cohort.
 - NSE annual reports, financial-results announcements and investor presentations.
 - Per-company discovery, download and extraction lifecycle tracking.
 - Document downloading with integrity verification.
@@ -22,9 +23,11 @@ It combines financial statement analysis, strategic change detection, evidence m
 - PDF text extraction and page-level storage.
 
 ### 3. Financial Intelligence
-- Financial metric extraction.
-- Evidence-linked financial records.
-- Accounting identity validation.
+- Generalized financial candidate extraction from page-level PDF text.
+- Evidence-linked financial records with source hash, page and URL traceability.
+- Source-page re-parsing and evidence consistency validation.
+- Duplicate-conflict detection; conflicting values remain pending review.
+- Accounting relationship checks when all operands are present in the same statement context.
 - Year-over-year growth analysis.
 - Profitability and margin analysis.
 - Financial anomaly screening.
@@ -91,7 +94,7 @@ CompanyLens/
 ### 1. Clone the repository
 
 ```bash
-git clone --branch github-staging https://github.com/shveni-vora/company_lens.git
+git clone --branch final-57-company-integration https://github.com/shveni-vora/company_lens.git
 cd company_lens
 ```
 
@@ -157,23 +160,70 @@ The batch pipeline uses NSE's public website filing interfaces to discover annua
 
 NSE's website JSON interfaces are not a versioned public developer API and may change or restrict automated access. The pipeline does not bypass access controls; source failures are retained in the company coverage status.
 
-## Current Development Status
+## Final Project Scope and Current Status
 
-Company Lens has implemented its principal intelligence modules and has undergone module-level testing using Reliance Industries disclosures.
+The final Company Lens submission covers **57 companies**. The original NIFTY 100 registry remains in MongoDB, but the other 43 companies are outside the current evaluation cohort. The cohort is frozen to the first 57 symbols selected by the original alphabetically sorted batch run (ending at KOTAKBANK). Missing registry entries are reported; no substitute companies are silently added. The cohort is kept consistent across the dashboard, portfolio reports and batch runner.
 
-The NIFTY 100 company registry is populated. Financial extraction, validation, financial analysis, strategic analysis, evidence graph construction, scorecard generation and opportunity radar workflows have been exercised.
+### Financial intelligence workflow
 
-The NIFTY 100 batch ingestion runner now provides company-wise filing discovery, downloading, PDF page extraction and strategic-analysis orchestration. The dashboard reports discovery, download and extraction coverage separately.
+1. `python -m pipeline.generalized_financial_extractor` runs a **read-only preview** against existing page-level PDF text and reports conservative metric candidates.
+2. `python -m pipeline.generalized_financial_extractor --write` persists candidates as **pending** records. It never marks them validated.
+3. `python -m pipeline.generalized_financial_validator` previews source-page, evidence consistency, duplicate-conflict and available accounting checks.
+4. `python -m pipeline.generalized_financial_validator --write` persists the validation outcomes.
+5. `python -m intelligence.financial_analyzer` generates generalized company-level performance reports from validated, non-superseded data.
+6. `python -m intelligence.financial_anomaly_detector` generates company-level deterministic screening reports from those performance reports.
 
-Important implementation boundary: the current coordinate-based financial extractor, financial performance analyzer and anomaly detector remain calibrated to the Reliance pilot dataset. They are not automatically applied to other companies because statement layouts, page locations, reporting periods and units differ. Other companies are not assigned invented financial metrics; their scorecards remain partial or insufficient until validated company-appropriate financial extraction is available.
+The PDF text parser is intentionally conservative: it requires explicit period labels, a detectable consolidated/standalone basis, a recognized unit and an unambiguous two-value metric row. Ambiguous or unsupported rows are skipped rather than guessed. The current generalized extractor is a PDF-text fallback; **structured XBRL ingestion is not yet implemented** and must not be claimed as available. XBRL facts should be added through a separately validated ingestion path when a usable XBRL source is available.
 
-Remaining development priorities include:
+### One-command intelligence refresh
 
-- Generalizing validated financial statement extraction across company reporting formats, preferably using structured XBRL where available.
-- Completing broad end-to-end testing against NSE source availability and the user's MongoDB data.
-- Evaluating an offline alternative for advanced AI-assisted research.
+The recommended refresh command is:
 
-The availability and completeness of insights depend on the underlying company disclosures and verified evidence.
+- `python -m pipeline.run_project_intelligence` — read-only preview.
+- `python -m pipeline.run_project_intelligence --write` — after MongoDB writes are restored, persist candidates, validate evidence, generate performance and anomaly reports, evaluate stored research quality, then refresh Scorecard, Opportunity Radar and Evidence Graph.
+
+This refresh does not rerun filing discovery, downloads, PDF page extraction or the slow Strategic Change Tracker. Do not use the write mode while the Atlas quota is exhausted.
+
+### Portfolio intelligence and dashboard
+
+- Strategic Change Tracker retains its evidence-backed, context-matching approach and its documented limitations.
+- Company Intelligence Scorecard, Cross-Company Opportunity Radar and Evidence Graph are scoped to the 57-company cohort.
+- A company with missing inputs is shown as partial or insufficient; missing information is not converted into a zero score.
+- Opportunity priority scores are heuristic prioritisation indicators, not probabilities.
+- Financial anomaly findings are screening signals, not proof of misconduct.
+- The dashboard remains Streamlit-based and is intended for local execution.
+- The AI Research Engine is on hold for this completion phase. The existing research workspace remains available for viewing persisted records; live paid-API research is not enabled.
+
+### Data and operational limitations
+
+MongoDB Atlas previously reached its 512 MB write quota and blocked writes. Existing records have been preserved. Do not restart the batch pipeline or run commands with `--write` until MongoDB write access is restored. Read-only previews and source-code checks do not require a database write.
+
+The project does not claim that all 57 companies have complete validated financial metrics or strategic reports. Coverage is reported from stored records, and unavailable, ambiguous, conflicting or unvalidated inputs must remain visibly identified.
+
+### Run locally
+
+```powershell
+python main.py
+```
+
+Or:
+
+```powershell
+streamlit run frontend/app.py
+```
+
+The default batch runner is limited to the 57-company project cohort:
+
+```powershell
+python -m pipeline.nifty100_batch_pipeline
+```
+
+Do not run the batch command while the MongoDB write quota remains exhausted.
+
+## Project Documentation
+
+- [Intelligence Module Guide](docs/INTELLIGENCE_MODULE_GUIDE.md)
+- Read-only final acceptance audit: `python -m intelligence.final_project_audit`
 
 ## Important Disclaimer
 

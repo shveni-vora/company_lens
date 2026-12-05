@@ -113,6 +113,32 @@ def pretty_label(value):
     )
 
 
+def industry_sector_label(industry, stored_sector=None):
+    """Map source industry labels to a broad, explicitly derived sector."""
+    if stored_sector and str(stored_sector).strip().lower() not in {"unknown", "none", "n/a"}:
+        return str(stored_sector).strip()
+    value = str(industry or "").lower()
+    rules = [
+        (("bank", "financial", "insurance", "asset management", "capital market", "investment"), "Financials"),
+        (("software", "information technology", "it services", "technology"), "Information Technology"),
+        (("oil", "gas", "petroleum", "refining", "power", "electricity", "renewable energy"), "Energy & Utilities"),
+        (("pharma", "healthcare", "hospital", "diagnostic", "biotechnology"), "Healthcare"),
+        (("automobile", "auto components", "two wheel", "passenger cars"), "Automobiles"),
+        (("telecom", "telecommunication"), "Communication Services"),
+        (("fmcg", "fast moving consumer goods", "consumer staples", "food products", "personal care", "household products"), "Consumer Staples"),
+        (("consumer durables", "consumer services", "retail", "e-commerce", "apparel", "textile", "hotel", "leisure", "tourism"), "Consumer Discretionary"),
+        (("cement", "metals", "mining", "chemicals", "agrochem", "fertilizer", "steel", "paper", "building materials", "construction materials"), "Materials"),
+        (("construction", "engineering", "capital goods", "industrial", "defence", "aerospace", "logistics", "shipping", "trading"), "Industrials"),
+        (("real estate", "realty"), "Real Estate"),
+        (("media", "entertainment"), "Communication Services"),
+        (("diversified",), "Diversified"),
+    ]
+    for terms, sector in rules:
+        if any(term in value for term in terms):
+            return sector
+    return "Sector not classified"
+
+
 def is_scalar(value):
     return value is None or isinstance(
         value, (str, int, float, bool)
@@ -329,16 +355,52 @@ def display_source_references(references):
                 f"**Printed page:** "
                 f"{source.get('printed_page_number', 'Not specified')}"
             )
-            st.write(
-                f"**PDF page index:** "
-                f"{source.get('pdf_page_index', 'Not specified')}"
+            page_reference = source.get(
+                "pdf_page_number", source.get("pdf_page_index", "Not specified")
             )
+            st.write(f"**PDF page reference:** {page_reference}")
+            if source.get("page_number_convention"):
+                st.caption(source["page_number_convention"])
             st.write(
                 f"**Validation:** "
-                f"{source.get('validation_status', '—')}"
+                f"{source.get('validation_status') or 'Not recorded'}"
             )
-            st.write(f"**Period:** {source.get('period', '—')}")
-            render_document_link(source.get("source_url"))
+            st.write(
+                f"**Period:** "
+                f"{source.get('period') or source.get('financial_year') or 'Not recorded'}"
+            )
+            render_document_link(
+                source.get("source_url") or source.get("document_url")
+            )
+
+
+def filing_extraction_label(filing):
+    status = filing.get("extraction_status")
+    if status:
+        return str(status).replace("_", " ").title()
+    download = filing.get("document_status")
+    if download == "downloaded":
+        return "Not started"
+    if download == "discovered":
+        return "Waiting for download"
+    if download == "download_failed":
+        return "Blocked by download failure"
+    return "Not recorded"
+
+
+def filing_page_count(db, filing, symbol=None):
+    value = filing.get("page_count") or filing.get("pages_extracted")
+    if value is not None:
+        return value
+    document_hash = filing.get("sha256") or filing.get("document_sha256")
+    if document_hash:
+        query = {"document_sha256": document_hash}
+        if symbol:
+            query["company_symbol"] = symbol
+        count = db.document_pages.count_documents(query)
+        if count:
+            return count
+    return "No page records" if filing.get("extraction_status") == "completed" else "Not extracted"
 
 
 def display_profitability_indicators(profitability):
@@ -467,8 +529,8 @@ def render_overview(db):
     cols = st.columns(4)
 
     kpis = [
-        ("REGISTERED COMPANIES", counts.get("companies", 0),
-         "NIFTY 100 registry", "jade"),
+        ("PROJECT COMPANIES", counts.get("companies", 0),
+         "Final 57-company cohort", "jade"),
         ("DISCOVERED FILINGS", counts.get("filings", 0),
          "Documents indexed", "blue"),
         ("EXTRACTED PAGES", counts.get("document_pages", 0),
@@ -576,7 +638,7 @@ def render_company_explorer(db):
     render_page_header(
         "COMPANY DIRECTORY",
         "Company Explorer",
-        "Explore the registered corporate universe and inspect company-level filing coverage.",
+        "Explore the final 57-company project cohort and inspect company-level filing coverage.",
     )
 
     search = st.text_input(
@@ -613,8 +675,10 @@ def render_company_explorer(db):
         rows.append({
             "Company": company.get("company_name"),
             "Symbol": symbol,
-            "Industry": company.get("industry"),
-            "Sector": company.get("sector"),
+            "Industry": company.get("industry") or "Not supplied",
+            "Sector": industry_sector_label(
+                company.get("industry"), company.get("sector")
+            ),
             "Registry": company.get("registry_status"),
             "Discovery": pipeline_status.get("discovery_status", "not_started"),
             "Download": pipeline_status.get("download_status", "not_started"),
@@ -628,6 +692,16 @@ def render_company_explorer(db):
         pd.DataFrame(rows),
         use_container_width=True,
         hide_index=True,
+        column_config={
+            "Industry": st.column_config.TextColumn(
+                "Industry", width="large",
+                help="Full industry label from the source constituent registry."
+            ),
+            "Sector": st.column_config.TextColumn(
+                "Sector", width="medium",
+                help="Broad sector derived from the source industry label."
+            ),
+        },
     )
 
     symbols = [
@@ -649,8 +723,11 @@ def render_company_explorer(db):
 
             col1, col2, col3 = st.columns(3)
             col1.metric("Symbol", selected)
-            col2.metric("Industry", company.get("industry") or "—")
-            col3.metric("Sector", company.get("sector") or "—")
+            col2.metric("Industry", company.get("industry") or "Not supplied")
+            col3.metric(
+                "Sector",
+                industry_sector_label(company.get("industry"), company.get("sector"))
+            )
 
             filings = get_filings(db, selected)
             st.markdown("#### Filing history")
@@ -661,10 +738,14 @@ def render_company_explorer(db):
                         {
                             "Title": f.get("filing_title"),
                             "Type": f.get("filing_type"),
-                            "Financial year": f.get("financial_year"),
-                            "Status": f.get("document_status"),
-                            "Extraction": f.get("extraction_status", "—"),
-                            "Pages": f.get("page_count"),
+                            "Financial year / period": (
+                                f.get("financial_year")
+                                or f.get("quarter_end_date")
+                                or "Not specified"
+                            ),
+                            "Status": f.get("document_status") or "Not recorded",
+                            "Extraction": filing_extraction_label(f),
+                            "Pages": filing_page_count(db, f, selected),
                         }
                         for f in filings
                     ]),
@@ -684,6 +765,10 @@ def render_financial_intelligence(db, symbol):
         "FINANCIAL ANALYSIS",
         "Financial Intelligence",
         "Validated consolidated financial metrics, performance trends and profitability indicators.",
+    )
+    st.caption(
+        f"Active company: {symbol or 'Not selected'} · "
+        "Change the selection using the Active Company control in the sidebar."
     )
 
     records = get_validated_financial_data(db, symbol)
@@ -712,9 +797,16 @@ def render_financial_intelligence(db, symbol):
     )
 
     col1, col2, col3 = st.columns(3)
-    col1.metric("Validated metrics", len(df))
+    consolidation_values = sorted(
+        value for value in df.get("consolidation", pd.Series(dtype=str))
+        .dropna().astype(str).unique().tolist()
+    )
+    col1.metric("Validated metric records", len(df))
     col2.metric("Reporting periods", len(periods))
-    col3.metric("Consolidation", "Consolidated")
+    col3.metric(
+        "Consolidation",
+        ", ".join(consolidation_values) if consolidation_values else "Not recorded"
+    )
 
     st.markdown("### Financial trend explorer")
 
@@ -754,19 +846,59 @@ def render_financial_intelligence(db, symbol):
     chart_df = df[df["metric"].isin(selected_metrics)].copy()
 
     if not chart_df.empty:
-        chart_data = chart_df.pivot_table(
-            index="period_label",
-            columns="metric",
-            values="metric_value",
-            aggfunc="first",
-        ).sort_index()
+        # A chart must not combine unlike units or consolidation bases.
+        if "unit" not in chart_df.columns:
+            chart_df["unit"] = "Unit not recorded"
+        if "consolidation" not in chart_df.columns:
+            chart_df["consolidation"] = "Basis not recorded"
+        chart_df["unit"] = chart_df["unit"].fillna("Unit not recorded")
+        chart_df["consolidation"] = chart_df["consolidation"].fillna("Basis not recorded")
 
-        chart_data.columns = [
-            metric_labels.get(c, pretty_label(c))
-            for c in chart_data.columns
-        ]
+        identity = ["metric", "period_label", "consolidation", "unit"]
+        value_counts = chart_df.groupby(identity, dropna=False)["metric_value"].nunique()
+        conflict_keys = set(
+            key for key, count in value_counts.items() if count > 1
+        )
+        if conflict_keys:
+            st.warning(
+                f"{len(conflict_keys)} metric-period combination(s) have conflicting "
+                "validated values across source documents. They are excluded from the trend chart "
+                "until reviewed; the source records remain visible below."
+            )
+            conflict_mask = chart_df.apply(
+                lambda row: (
+                    row["metric"], row["period_label"],
+                    row["consolidation"], row["unit"]
+                ) in conflict_keys,
+                axis=1,
+            )
+            chart_df = chart_df.loc[~conflict_mask].copy()
 
-        st.line_chart(chart_data, use_container_width=True)
+        # Equal-value duplicate records are safe to collapse for plotting.
+        chart_df = chart_df.drop_duplicates(
+            subset=identity + ["metric_value"],
+            keep="first",
+        )
+        for (unit, basis), unit_df in chart_df.groupby(
+            ["unit", "consolidation"], dropna=False
+        ):
+            unit_label = "Unit not recorded" if pd.isna(unit) or not unit else str(unit)
+            basis_label = "Basis not recorded" if pd.isna(basis) or not basis else str(basis)
+            st.markdown(f"#### Trend · {unit_label} · {basis_label}")
+            chart_data = unit_df.pivot_table(
+                index="period_label",
+                columns="metric",
+                values="metric_value",
+                aggfunc="first",
+            ).sort_index()
+            chart_data.columns = [
+                metric_labels.get(metric, pretty_label(metric))
+                for metric in chart_data.columns
+            ]
+            if not chart_data.empty:
+                st.line_chart(chart_data, use_container_width=True)
+        if chart_df.empty:
+            st.info("No unambiguous metric-period values remain for plotting.")
     else:
         st.info("Select one or more metrics to display the trend.")
 
@@ -782,7 +914,11 @@ def render_financial_intelligence(db, symbol):
         "period_label",
         "metric_value",
         "unit",
+        "consolidation",
+        "document_sha256",
+        "document_url",
         "page_number",
+        "page_number_convention",
         "printed_page_number",
         "validation_status",
     ]
@@ -797,7 +933,11 @@ def render_financial_intelligence(db, symbol):
             "period_label": "Period",
             "metric_value": "Value",
             "unit": "Unit",
-            "page_number": "PDF page index",
+            "consolidation": "Basis",
+            "document_sha256": "Document SHA-256",
+            "document_url": "Source URL",
+            "page_number": "PDF page reference",
+            "page_number_convention": "Page convention",
             "printed_page_number": "Printed page",
             "validation_status": "Validation",
         }),
@@ -841,6 +981,10 @@ def render_anomaly_detection(db, symbol):
         "Financial Anomaly Detection",
         "Review unusual movements and positive divergences identified by deterministic financial rules.",
     )
+    st.caption(
+        f"Active company: {symbol or 'Not selected'} · "
+        "Change the selection using the Active Company control in the sidebar."
+    )
 
     report = get_anomaly_report(db, symbol)
 
@@ -858,17 +1002,18 @@ def render_anomaly_detection(db, symbol):
         cols = st.columns(4)
 
         fields = [
-            ("Total findings", "total_findings"),
-            ("High severity", "high"),
-            ("Watchlist", "watchlist"),
-            ("Positive divergences", "positive_divergences"),
+            ("Total findings", ("total_findings",)),
+            ("High severity", ("high", "high_severity")),
+            ("Watchlist", ("watchlist",)),
+            ("Positive divergences", ("positive_divergences",)),
         ]
 
-        for col, (label, key) in zip(cols, fields):
+        for col, (label, keys) in zip(cols, fields):
             with col:
+                value = next((summary.get(key) for key in keys if summary.get(key) is not None), 0)
                 render_kpi(
                     label,
-                    summary.get(key, 0),
+                    value,
                     "Latest stored anomaly report",
                     "amber" if key == "watchlist" else "jade",
                 )
@@ -893,6 +1038,10 @@ def render_strategic_intelligence(db, symbol):
         "CORPORATE STRATEGY",
         "Strategic Intelligence",
         "Track changes in corporate priorities, expansion, innovation, partnerships and sustainability.",
+    )
+    st.caption(
+        f"Active company: {symbol or 'Not selected'} · "
+        "Change the selection using the Active Company control in the sidebar."
     )
 
     report = get_strategic_report(db, symbol)
@@ -976,7 +1125,10 @@ def render_opportunity_radar(db):
         participating_count = 0
         participating_symbols = []
 
-    registered = coverage.get("registered_companies", 0)
+    registered = coverage.get(
+        "registered_companies",
+        coverage.get("registered_company_count", 0),
+    )
 
     if not isinstance(registered, (int, float)):
         registered = 0
@@ -995,9 +1147,9 @@ def render_opportunity_radar(db):
         participating_count,
     )
 
-    col3.metric(
-        "Coverage status",
-        str(report.get("overall_status", "—")).replace("_", " ").title(),
+    st.caption(
+        "Coverage status: "
+        + str(report.get("overall_status", "Not recorded")).replace("_", " ").title()
     )
 
     # Display actual participating company symbols.
@@ -1127,6 +1279,10 @@ def render_evidence_explorer(db, symbol):
         "Evidence Explorer",
         "Inspect validated evidence, original source excerpts and document page references.",
     )
+    st.caption(
+        f"Active company: {symbol or 'Not selected'} · "
+        "Change the selection using the Active Company control in the sidebar."
+    )
 
     records = get_evidence_records(db, symbol, limit=250)
     graph = get_evidence_graph_report(db)
@@ -1197,12 +1353,14 @@ def render_evidence_explorer(db, symbol):
                 f"{record.get('unit', '')}"
             )
             st.write(
-                f"**PDF page index:** {record.get('page_number', '—')}"
+                f"**PDF page reference:** {record.get('page_number', '—')}"
             )
             st.write(
                 f"**Printed page:** "
-                f"{record.get('printed_page_number', '—')}"
+                f"{record.get('printed_page_number') or 'Not recorded'}"
             )
+            if record.get("page_number_convention"):
+                st.caption(record["page_number_convention"])
             st.write(
                 f"**Consolidation:** "
                 f"{record.get('consolidation', '—')}"
@@ -1264,6 +1422,21 @@ def render_ai_research(db):
                     f"**Evidence count:** "
                     f"{record.get('evidence_count', '—')}"
                 )
+                quality = record.get("quality_evaluation")
+                if isinstance(quality, dict):
+                    st.markdown("**Research quality evaluation**")
+                    qcol1, qcol2, qcol3 = st.columns(3)
+                    qcol1.metric("Evidence quality score", display_scalar(quality.get("quality_score")))
+                    qcol2.metric("Quality status", pretty_label(quality.get("quality_status", "not recorded")))
+                    qcol3.metric("Issues identified", quality.get("issue_count", 0))
+                    with st.expander("Quality dimensions and critical flags"):
+                        display_structured_data({
+                            "dimensions": quality.get("dimensions", {}),
+                            "critical_flags": quality.get("critical_flags", []),
+                            "limitations": quality.get("limitations", []),
+                        })
+                else:
+                    st.caption("Research quality evaluation has not been stored for this record.")
                 st.write(
                     f"**Created:** {format_date(record.get('created_at'))}"
                 )
@@ -1384,10 +1557,8 @@ def render_operations(db):
                 "Document": filing.get("filing_title"),
                 "Type": pretty_label(filing.get("filing_type", "")),
                 "Download": filing.get("document_status"),
-                "Extraction": filing.get(
-                    "extraction_status", "not started"
-                ),
-                "Pages": filing.get("page_count"),
+                "Extraction": filing_extraction_label(filing),
+                "Pages": filing_page_count(db, filing, filing.get("company_symbol")),
                 "Latest check": filing.get(
                     "last_download_check_status", "—"
                 ),

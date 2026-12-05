@@ -1,0 +1,108 @@
+# Company Lens — Intelligence Module Guide
+
+## Final project scope
+
+The final submission is a **57-company cohort**. The full NIFTY 100 registry remains in MongoDB, but the other 43 companies are not counted in this project's coverage, scorecard or opportunity denominator. The cohort is frozen to the first 57 symbols selected by the original alphabetically sorted batch run, ending at KOTAKBANK. Missing registry entries are reported; no substitute companies are silently added. The same project-scope helper is used by the dashboard, portfolio reports, and default batch runner.
+
+A company may be registered in the cohort while having incomplete filings, extracted pages, financial metrics or strategic reports. Those gaps are displayed as coverage limitations; they are not converted into fabricated values or zero scores.
+
+## Dashboard modules
+
+### 1. Overview
+
+Summarises the 57-company cohort, filing lifecycle, extracted page archive, research records, task ledger and recent activity. Discovery, download and extraction are separate stages. A company counts as having extracted filings when at least one filing has completed extraction.
+
+### 2. Company Explorer
+
+Shows each cohort company's symbol, source industry label, broad sector classification, pipeline stages and filing history. The industry label comes from the constituent registry. The displayed broad sector is derived from the industry label when a reliable stored sector is absent; an unmapped industry is explicitly labelled rather than silently assigned to a sector.
+
+A missing extraction status is interpreted in context: a downloaded filing with no extraction status is shown as not started; a discovered filing is shown as waiting for download; missing page counts are not displayed as if they were known.
+
+### 3. Financial Intelligence
+
+Uses validated, non-superseded financial records for the selected company. It displays metric count, reporting periods, consolidation basis, metric values, units, PDF page references, performance analysis, profitability indicators, deterministic business insights and source references.
+
+The trend explorer separates different units into separate charts. This prevents values such as INR crore and INR/share from being plotted on the same axis. Consolidated and standalone records are not mixed by the generalized analysis engine.
+
+The generalized analysis engine:
+- selects the two most recent comparable periods with validated revenue and profit-after-tax values;
+- compares only metrics whose units match across both periods;
+- calculates margins only when numerator and revenue units match;
+- excludes conflicting duplicate metric-period values rather than choosing one silently;
+- retains source document hashes, URLs, excerpts, page references and validation status.
+
+### 4. Financial Anomaly Detection
+
+Runs deterministic screening rules against the generalized financial performance report. Signals include revenue decline, expenses growing faster than revenue, unusually fast other-income growth, profit decline despite revenue growth, net-margin deterioration, profit growth outpacing revenue and margin improvement.
+
+Severity is a review-priority label. A HIGH or MEDIUM signal is not proof of misconduct, fraud or financial distress. A positive divergence is not a guarantee of future performance. The report depends on the metrics and periods that passed validation.
+
+### 5. Strategic Intelligence
+
+The Strategic Change Tracker compares annual-report evidence across reporting periods. Its categories include business expansion, capital allocation, strategic priorities, technology innovation, partnerships and acquisitions, sustainability, and management outlook.
+
+Findings are based on keyword/context matching and source-page analysis. They are candidate observations that require human review, not a full semantic interpretation of every statement. Each available finding should retain document URL, SHA-256, PDF page reference and excerpt.
+
+### 6. Opportunity Radar
+
+Aggregates candidate strategic themes across the 57-company cohort. A theme is considered a cross-company candidate only when at least two distinct cohort companies have traceable evidence for it.
+
+The priority score is a transparent heuristic used to order review work. It is not a probability, investment signal or estimate of commercial value. Themes with insufficient company coverage remain visible with that status rather than being promoted to opportunities.
+
+### 7. Company Intelligence Scorecard
+
+Provides one row per company in the cohort. The component weights are:
+- Financial performance: 40%
+- Strategic signals: 25%
+- Risk signals: 20%
+- Evidence quality: 15%
+
+The overall weighted score is published only when all four component scores are available. Partial-data and insufficient-data companies remain visible without an invented overall score. Insufficient data does not mean poor performance.
+
+### 8. Evidence Explorer
+
+Shows validated evidence for the selected company, including metric, period, value, unit, consolidation basis, source excerpt, document hash, URL, PDF page reference and printed page when recorded.
+
+The Evidence Graph represents documented relationships between companies, metrics, strategic themes, anomaly findings and source documents. Edges represent traceable associations, not causation.
+
+### 9. AI Research workspace
+
+The AI Research Engine is on hold for this completion phase because paid API credentials are not connected. The existing workspace remains available to inspect persisted research records and session context. It does not claim to generate live AI research answers.
+
+### 10. Operations Centre
+
+Displays Agent Task Ledger states and the document-processing lifecycle. Task states include pending, running, completed and failed. Filing download and extraction states are shown separately. A missing status is not treated as completed.
+
+## Financial extraction and validation workflow
+
+The generalized PDF text extractor is conservative. It requires:
+- an explicit two-period comparison in the page text;
+- a detectable consolidated or standalone statement basis;
+- a recognized unit;
+- a uniquely matched metric label;
+- exactly two unambiguous numeric values on the row;
+- a source document hash, URL and page reference.
+
+Candidate values are written as pending only. The generalized validator re-parses the exact source page, compares the corresponding evidence record, checks duplicate conflicts and runs accounting relationships only when all required operands share the same document, period, consolidation basis and unit. It does not infer missing values or automatically supersede records.
+
+**Structured XBRL ingestion is not yet implemented.** The current generalized fallback is extracted PDF page text. Do not describe the current build as XBRL-enabled.
+
+## One-command intelligence refresh
+
+Use `python -m pipeline.run_project_intelligence` for a read-only preview. After MongoDB write access is restored, `python -m pipeline.run_project_intelligence --write` performs the ordered financial candidate, validation, performance, anomaly and research-quality steps, then refreshes the Scorecard, Opportunity Radar and Evidence Graph.
+
+This command does not repeat filing discovery, downloads, PDF page extraction or Strategic Change Tracker scans. It is designed to complete the intelligence layer from the already stored page archive and report records.
+
+## Operational caution
+
+The MongoDB Atlas cluster previously reached its 512 MB write quota. Existing records were preserved, but writes were blocked. Until write access is restored:
+- use read-only preview commands only;
+- do not run the batch pipeline;
+- do not pass --write to the financial candidate extractor or validator;
+- do not regenerate portfolio reports.
+
+The read-only final audit is:
+
+    python -m intelligence.final_project_audit
+
+It reports the actual cohort size, per-company stage status, filing coverage, financial validation coverage, company-level report counts, portfolio report scope and Agent Task Ledger status.

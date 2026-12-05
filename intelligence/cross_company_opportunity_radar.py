@@ -3,6 +3,7 @@ from collections import defaultdict
 from datetime import datetime, timezone
 
 from database.mongodb import connect_to_mongodb
+from database.project_scope import PROJECT_SCOPE_ID, get_project_companies
 
 
 ANALYSIS_VERSION = "1.0.0"
@@ -204,20 +205,22 @@ def generate_cross_company_radar():
         print("\n========== CROSS-COMPANY OPPORTUNITY RADAR ==========")
 
         # Registered universe
-        registered_companies = db["companies"].count_documents({})
+        project_companies = get_project_companies(db)
+        project_symbols = [item["symbol"] for item in project_companies if item.get("symbol")]
+        registered_companies = len(project_symbols)
 
         # Load completed Strategic Change Tracker reports.
         reports = list(
     db["intelligence_reports"].find({
         "report_type": "strategic_change_tracker",
         "report_status": "completed",
-        "analysis_version": "1.3.0"
+        "analysis_version": "1.3.0",
+        "company_symbol": {"$in": project_symbols}
     })
 )
 
         if not reports:
-            print("No completed Strategic Change Tracker reports found.")
-            return
+            print("No completed Strategic Change Tracker reports found; generating an empty-coverage report for the project cohort.")
 
         print("Registered companies:", registered_companies)
         print("Strategic reports loaded:", len(reports))
@@ -256,11 +259,17 @@ def generate_cross_company_radar():
             "report_type": "cross_company_opportunity_radar",
             "analysis_version": ANALYSIS_VERSION,
             "analysis_method": "strategic_evidence_aggregation",
+            "scope": PROJECT_SCOPE_ID,
+            "project_scope": {
+                "registered_company_count": registered_companies,
+                "company_symbols": project_symbols,
+            },
             "generated_at": generated_at,
             "report_status": "completed",
             "overall_status": overall_status,
             "coverage": {
                 "registered_company_count": registered_companies,
+                "registered_companies": registered_companies,
                 "participating_company_count": len(
                     participating_companies
                 ),
@@ -291,8 +300,7 @@ def generate_cross_company_radar():
                 "A theme requires evidence from at least two distinct "
                 "companies to qualify as a cross-company candidate.",
                 "Priority scores are heuristic and are not probabilities.",
-                "Only companies represented in the source reports "
-                "can contribute evidence.",
+                "The registered-company denominator is the 57-company project cohort; only companies represented in source reports can contribute evidence.",
                 "Human review is required before business conclusions "
                 "are drawn.",
             ],
@@ -304,6 +312,7 @@ def generate_cross_company_radar():
             {
                 "report_type": "cross_company_opportunity_radar",
                 "analysis_version": ANALYSIS_VERSION,
+                "scope": PROJECT_SCOPE_ID,
             },
             report_document,
             upsert=True,

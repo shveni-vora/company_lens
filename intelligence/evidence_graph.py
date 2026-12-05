@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 import networkx as nx
 
 from database.mongodb import connect_to_mongodb
+from database.project_scope import PROJECT_SCOPE_ID, get_project_companies
 
 
 ANALYSIS_VERSION = "1.0.0"
@@ -110,6 +111,8 @@ def add_financial_nodes(graph, company_id, records):
             validation_status=record.get("validation_status"),
             source_excerpt=record.get("source_excerpt"),
             pdf_page_index=record.get("page_number"),
+            pdf_page_reference=record.get("page_number"),
+            page_number_convention=record.get("page_number_convention"),
             printed_page_number=record.get("printed_page_number"),
         )
 
@@ -134,6 +137,8 @@ def add_financial_nodes(graph, company_id, records):
             document_id,
             "supported_by",
             pdf_page_index=record.get("page_number"),
+            pdf_page_reference=record.get("page_number"),
+            page_number_convention=record.get("page_number_convention"),
             printed_page_number=record.get("printed_page_number"),
         )
 
@@ -393,12 +398,15 @@ def generate_evidence_graph():
 
         graph = nx.MultiDiGraph()
 
-        companies = list(db["companies"].find({}))
+        companies = get_project_companies(db)
+        project_symbols = [item["symbol"] for item in companies if item.get("symbol")]
 
         financial_records = list(
             db["financial_data"].find({
+                "company_symbol": {"$in": project_symbols},
                 "validation_status": "validated",
                 "consolidation": "consolidated",
+                "superseded_at": {"$exists": False},
             })
         )
 
@@ -407,13 +415,15 @@ def generate_evidence_graph():
                 "report_type": "strategic_change_tracker",
                 "report_status": "completed",
                 "analysis_version": "1.3.0",
+                "company_symbol": {"$in": project_symbols},
             })
         )
 
         anomaly_reports = list(
             db["intelligence_reports"].find({
                 "report_type": "financial_anomaly_detection",
-            })
+                "company_symbol": {"$in": project_symbols},
+            }).sort("generated_at", -1)
         )
 
         print("Registered companies:", len(companies))
@@ -436,9 +446,9 @@ def generate_evidence_graph():
             ).append(report)
 
         for report in anomaly_reports:
-            anomaly_by_company[
-                report.get("company_symbol")
-            ] = report
+            symbol = report.get("company_symbol")
+            if symbol and symbol not in anomaly_by_company:
+                anomaly_by_company[symbol] = report
 
         companies_with_evidence = 0
         total_financial_nodes = 0
@@ -511,8 +521,15 @@ def generate_evidence_graph():
             "report_status": "completed",
             "generated_at": datetime.now(timezone.utc),
             "graph_type": "directed_multigraph",
+            "scope": PROJECT_SCOPE_ID,
+            "project_scope": {
+                "registered_company_count": len(companies),
+                "company_symbols": project_symbols,
+            },
             "summary": {
                 "registered_companies": len(companies),
+                "total_nodes": len(nodes),
+                "total_edges": len(edges),
                 "companies_with_evidence": companies_with_evidence,
                 "nodes": len(nodes),
                 "edges": len(edges),
@@ -541,6 +558,7 @@ def generate_evidence_graph():
             {
                 "report_type": REPORT_TYPE,
                 "analysis_version": ANALYSIS_VERSION,
+                "scope": PROJECT_SCOPE_ID,
             },
             report,
             upsert=True,
