@@ -91,7 +91,25 @@ Candidate values are written as pending only. The generalized validator re-parse
 
 Use `python -m pipeline.run_project_intelligence` for a read-only preview. After MongoDB write access is restored, `python -m pipeline.run_project_intelligence --write` performs the ordered financial candidate, validation, performance, anomaly and research-quality steps, then refreshes the Scorecard, Opportunity Radar and Evidence Graph.
 
-This command does not repeat filing discovery, downloads, PDF page extraction or Strategic Change Tracker scans. It is designed to complete the intelligence layer from the already stored page archive and report records.
+This command does not repeat filing discovery, downloads or PDF page extraction.
+The slower Strategic Change Tracker is available as an explicit cohort-wide stage:
+
+- `python -m pipeline.run_project_intelligence --include-strategic` — read-only
+  preview of financial candidates plus Strategic Change Tracker processing
+  for the in-scope companies.
+- `python -m pipeline.run_project_intelligence --write --include-strategic`
+  — persist the financial workflow and strategic comparison reports after
+  MongoDB write access has been restored.
+- `python -m intelligence.strategic_change_tracker --read-only` — run only
+  the Strategic Change Tracker without database writes.
+- `python -m intelligence.strategic_change_tracker --company ABB --read-only`
+  — preview one in-scope company.
+
+The tracker now derives the company symbol from each source filing and handles
+each cohort company independently. Companies with fewer than two completed
+annual reports or unavailable local PDFs are reported as insufficient/failed;
+they do not stop processing of the remaining cohort. The tracker is scoped to
+the frozen 57-company cohort and rejects out-of-scope symbols.
 
 ## Dashboard read-only module behavior
 
