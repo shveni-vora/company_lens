@@ -212,6 +212,7 @@ def parse_candidate_page(page):
                 "document_url": page.get("document_url"),
                 "document_sha256": page.get("document_sha256"),
                 "page_number": page.get("page_number"),
+                "page_number_convention": "1-based PDF page number",
                 "printed_page_number": None,
                 "source_excerpt": line[:2000],
                 "extraction_method": "page_text_table_candidate",
@@ -235,6 +236,7 @@ def build_candidates(db, symbols):
         "company_symbol": {"$in": symbols},
         "has_text": True,
         "page_text": {"$type": "string"},
+        "document_sha256": {"$type": "string"},
     }
     cursor = db.document_pages.find(
         query,
@@ -285,7 +287,6 @@ def persist_candidates(db, candidates):
     evidence_count = 0
     for item in candidates:
         financial = dict(item)
-        financial["document_title"] = None
         financial_key = {
             key: item.get(key)
             for key in (
@@ -311,6 +312,7 @@ def persist_candidates(db, candidates):
             "document_url": item.get("document_url"),
             "document_sha256": item.get("document_sha256"),
             "page_number": item.get("page_number"),
+            "page_number_convention": item.get("page_number_convention"),
             "printed_page_number": None,
             "source_excerpt": item.get("source_excerpt"),
             "extraction_method": item["extraction_method"],
