@@ -167,30 +167,111 @@ def get_latest_report(
 
 
 def get_financial_performance_report(db, symbol):
-    return get_latest_report(
+    report = get_latest_report(
         db, "financial_performance", symbol,
         identifier_field="analysis_type",
     )
+    if report is not None:
+        return report
+
+    # Read-only fallback: build from validated records when the persisted
+    # report has not yet been refreshed. No MongoDB writes are performed.
+    from intelligence.generalized_financial_intelligence import build_company_analysis
+    return build_company_analysis(db, symbol)
 
 
 def get_anomaly_report(db, symbol):
-    return get_latest_report(db, "financial_anomaly_detection", symbol)
+    report = get_latest_report(db, "financial_anomaly_detection", symbol)
+    if report is not None:
+        return report
+
+    # Keep anomaly screening available without requiring a persisted report.
+    from intelligence.generalized_financial_anomaly_detector import build_anomaly_report
+    performance = get_financial_performance_report(db, symbol)
+    return build_anomaly_report(performance)
 
 
 def get_strategic_report(db, symbol):
     return get_latest_report(db, "strategic_change_tracker", symbol)
 
 
+def get_strategic_coverage(db, symbol):
+    """Explain strategic-report coverage without inventing findings."""
+    symbols = get_project_symbols(db)
+    annual_query = {
+        "company_symbol": symbol,
+        "filing_type": "annual_report",
+        "extraction_status": "completed",
+    }
+    report_query = {
+        "company_symbol": symbol,
+        "report_type": "strategic_change_tracker",
+        "report_status": "completed",
+    }
+    return {
+        "cohort_companies": len(symbols),
+        "company_annual_reports_extracted": safe_count(db.filings, annual_query),
+        "company_strategic_reports": safe_count(db.intelligence_reports, report_query),
+        "cohort_strategic_reports": safe_count(
+            db.intelligence_reports,
+            {
+                "company_symbol": {"$in": symbols},
+                "report_type": "strategic_change_tracker",
+                "report_status": "completed",
+            },
+        ),
+    }
+
+
+def get_financial_coverage(db, symbol):
+    """Return transparent validated/pending/page coverage for one cohort member."""
+    scope = {"company_symbol": symbol}
+    return {
+        "validated_records": safe_count(
+            db.financial_data,
+            {**scope, "validation_status": "validated", "superseded_at": {"$exists": False}},
+        ),
+        "pending_records": safe_count(
+            db.financial_data,
+            {**scope, "validation_status": "pending"},
+        ),
+        "rejected_records": safe_count(
+            db.financial_data,
+            {**scope, "validation_status": "rejected"},
+        ),
+        "extracted_pages": safe_count(db.document_pages, scope),
+        "extracted_evidence": safe_count(db.extracted_evidence, scope),
+    }
+
+
 def get_opportunity_report(db):
-    return get_latest_report(db, "cross_company_opportunity_radar")
+    report = get_latest_report(db, "cross_company_opportunity_radar")
+    if report is not None:
+        return report
+
+    # Build a live 57-company coverage report in read-only mode.
+    from intelligence.cross_company_opportunity_radar import generate_cross_company_radar
+    return generate_cross_company_radar(db=db, persist=False)
 
 
 def get_scorecard_report(db):
-    return get_latest_report(db, "company_intelligence_scorecard")
+    report = get_latest_report(db, "company_intelligence_scorecard")
+    if report is not None:
+        return report
+
+    # Always return one honest status row per registered cohort company.
+    from intelligence.company_intelligence_scorecard import generate_company_intelligence_scorecard
+    return generate_company_intelligence_scorecard(db=db, persist=False)
 
 
 def get_evidence_graph_report(db):
-    return get_latest_report(db, "evidence_graph")
+    report = get_latest_report(db, "evidence_graph")
+    if report is not None:
+        return report
+
+    # Generate the graph from existing validated/accepted evidence only.
+    from intelligence.evidence_graph import generate_evidence_graph
+    return generate_evidence_graph(db=db, persist=False)
 
 
 def get_research_records(db, symbol=None, limit=50):
