@@ -55,10 +55,10 @@ METRIC_ALIASES = {
         "profit after tax",
         "profit for the period after tax",
         "profit for the year after tax",
+        "profit for the period",
     ),
     "profit_for_the_year": (
         "profit for the year",
-        "profit for the period",
     ),
     "share_of_profit_of_associates_and_jvs": (
         "share of profit of associates and joint ventures",
