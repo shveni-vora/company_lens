@@ -1377,6 +1377,21 @@ def render_ai_research(db):
                     f"**Evidence count:** "
                     f"{record.get('evidence_count', '—')}"
                 )
+                quality = record.get("quality_evaluation")
+                if isinstance(quality, dict):
+                    st.markdown("**Research quality evaluation**")
+                    qcol1, qcol2, qcol3 = st.columns(3)
+                    qcol1.metric("Evidence quality score", display_scalar(quality.get("quality_score")))
+                    qcol2.metric("Quality status", pretty_label(quality.get("quality_status", "not recorded")))
+                    qcol3.metric("Issues identified", quality.get("issue_count", 0))
+                    with st.expander("Quality dimensions and critical flags"):
+                        display_structured_data({
+                            "dimensions": quality.get("dimensions", {}),
+                            "critical_flags": quality.get("critical_flags", []),
+                            "limitations": quality.get("limitations", []),
+                        })
+                else:
+                    st.caption("Research quality evaluation has not been stored for this record.")
                 st.write(
                     f"**Created:** {format_date(record.get('created_at'))}"
                 )
