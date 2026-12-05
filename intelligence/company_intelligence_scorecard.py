@@ -2,6 +2,7 @@
 from datetime import datetime, timezone
 
 from database.mongodb import connect_to_mongodb
+from database.project_scope import PROJECT_SCOPE_ID, get_project_companies
 
 
 ANALYSIS_VERSION = "1.0.0"
@@ -518,13 +519,15 @@ def generate_company_intelligence_scorecard():
     try:
         print("\n========== COMPANY INTELLIGENCE SCORECARD ==========")
 
-        companies = list(db["companies"].find({}))
+        companies = get_project_companies(db)
+        project_symbols = [item["symbol"] for item in companies if item.get("symbol")]
         print("Registered companies:", len(companies))
 
         financial_records = list(
             db["financial_data"].find({
                 "validation_status": "validated",
                 "consolidation": "consolidated",
+                "company_symbol": {"$in": project_symbols},
             })
         )
 
@@ -534,12 +537,14 @@ def generate_company_intelligence_scorecard():
         performance_reports = list(
             db["intelligence_reports"].find({
                 "analysis_type": "financial_performance",
+                "company_symbol": {"$in": project_symbols},
             }).sort("generated_at", -1)
         )
 
         anomaly_reports = list(
             db["intelligence_reports"].find({
                 "report_type": "financial_anomaly_detection",
+                "company_symbol": {"$in": project_symbols},
             }).sort("generated_at", -1)
         )
 
@@ -548,6 +553,7 @@ def generate_company_intelligence_scorecard():
                 "report_type": "strategic_change_tracker",
                 "report_status": "completed",
                 "analysis_version": "1.3.0",
+                "company_symbol": {"$in": project_symbols},
             })
         )
 
@@ -613,7 +619,7 @@ def generate_company_intelligence_scorecard():
         report = {
             "report_type": REPORT_TYPE,
             "analysis_version": ANALYSIS_VERSION,
-            "scope": "nifty100_registry",
+            "scope": PROJECT_SCOPE_ID,
             "report_status": "completed",
             "generated_at": datetime.now(timezone.utc),
             "summary": {
@@ -654,7 +660,12 @@ def generate_company_intelligence_scorecard():
                     "components are available."
                 ),
             },
+            "project_scope": {
+                "registered_company_count": len(companies),
+                "company_symbols": project_symbols,
+            },
             "limitations": [
+                "The scorecard covers the defined 57-company project cohort, not the full NIFTY 100 registry.",
                 "Only companies with sufficient source data receive scores.",
                 "Insufficient data is not equivalent to poor performance.",
                 "Strategic evidence is heuristic and requires human review.",
