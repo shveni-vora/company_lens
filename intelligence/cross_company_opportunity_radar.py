@@ -218,13 +218,13 @@ def generate_cross_company_radar(db=None, persist=True):
 
         # Load completed Strategic Change Tracker reports.
         reports = list(
-    db["intelligence_reports"].find({
-        "report_type": "strategic_change_tracker",
-        "report_status": "completed",
-        "analysis_version": "1.3.0",
-        "company_symbol": {"$in": project_symbols}
-    })
-)
+            db["intelligence_reports"].find({
+                "report_type": "strategic_change_tracker",
+                "report_status": "completed",
+                "analysis_version": "1.3.0",
+                "company_symbol": {"$in": project_symbols},
+            })
+        )
 
         if not reports:
             print("No completed Strategic Change Tracker reports found; generating an empty-coverage report for the project cohort.")
@@ -342,7 +342,7 @@ def generate_cross_company_radar(db=None, persist=True):
             print("Priority score:", opportunity["priority_score"])
             print("Coverage:", opportunity["coverage_status"])
 
-        print("\nReport saved successfully.")
+        print("\nReport persisted successfully." if persist else "\nRead-only report built successfully.")
         print(
             "MongoDB report ID:",
             (result.upserted_id or "updated existing report")
