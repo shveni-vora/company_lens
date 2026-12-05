@@ -764,6 +764,10 @@ def render_financial_intelligence(db, symbol):
         "Financial Intelligence",
         "Validated consolidated financial metrics, performance trends and profitability indicators.",
     )
+    st.caption(
+        f"Active company: {symbol or 'Not selected'} · "
+        "Change the selection using the Active Company control in the sidebar."
+    )
 
     records = get_validated_financial_data(db, symbol)
     report = get_financial_performance_report(db, symbol)
@@ -932,6 +936,10 @@ def render_anomaly_detection(db, symbol):
         "Financial Anomaly Detection",
         "Review unusual movements and positive divergences identified by deterministic financial rules.",
     )
+    st.caption(
+        f"Active company: {symbol or 'Not selected'} · "
+        "Change the selection using the Active Company control in the sidebar."
+    )
 
     report = get_anomaly_report(db, symbol)
 
@@ -985,6 +993,10 @@ def render_strategic_intelligence(db, symbol):
         "CORPORATE STRATEGY",
         "Strategic Intelligence",
         "Track changes in corporate priorities, expansion, innovation, partnerships and sustainability.",
+    )
+    st.caption(
+        f"Active company: {symbol or 'Not selected'} · "
+        "Change the selection using the Active Company control in the sidebar."
     )
 
     report = get_strategic_report(db, symbol)
@@ -1221,6 +1233,10 @@ def render_evidence_explorer(db, symbol):
         "SOURCE TRACEABILITY",
         "Evidence Explorer",
         "Inspect validated evidence, original source excerpts and document page references.",
+    )
+    st.caption(
+        f"Active company: {symbol or 'Not selected'} · "
+        "Change the selection using the Active Company control in the sidebar."
     )
 
     records = get_evidence_records(db, symbol, limit=250)
