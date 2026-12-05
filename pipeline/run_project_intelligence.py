@@ -181,6 +181,17 @@ def run_project_intelligence(write=False, include_strategic=False):
     generate_cross_company_radar()
     generate_evidence_graph()
     print("\n57-company intelligence refresh completed.")
+    return {
+        "companies": len(symbols),
+        "financial_candidates": len(candidates),
+        "page_outcomes": dict(page_status),
+        "validation": dict(validation_totals),
+        "performance_reports_generated": performance_generated,
+        "anomaly_reports_generated": anomaly_generated,
+        "research_quality": quality_summary,
+        "strategic_summary": strategic_summary,
+        "written": True,
+    }
 
 
 def main():
