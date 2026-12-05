@@ -40,6 +40,7 @@ from frontend.data_service import (
     get_task_status_counts,
     get_evidence_records,
     get_financial_coverage,
+    get_financial_extraction_preview,
     get_strategic_coverage,
     get_company_coverage,
     get_cohort_intelligence_coverage,
@@ -479,35 +480,27 @@ def display_profitability_indicators(profitability):
 
 
 def get_selected_company(db):
-    companies = get_companies(db)
-
+    """Select one of the frozen 57 cohort companies for company-level work."""
+    companies = [
+        item for item in get_companies(db)
+        if item.get("symbol")
+    ]
     if not companies:
+        st.warning("No registered companies from the configured 57-company cohort were found.")
         return None
 
-    options = {
-        f"{c.get('company_name', 'Unknown')} ({c.get('symbol', '')})":
-            c.get("symbol")
-        for c in companies
+    labels = {
+        f"{item.get('company_name', 'Unknown')} ({item['symbol']})": item["symbol"]
+        for item in companies
     }
-
-    labels = list(options.keys())
-
-    preferred = next(
-        (
-            label for label in labels
-            if options[label] == "RELIANCE"
-        ),
-        labels[0],
-    )
-
     selected_label = st.selectbox(
-        "Company workspace",
-        labels,
-        index=labels.index(preferred),
+        "Active company",
+        list(labels.keys()),
+        index=0,
         key="global_company_selector",
+        help="This selection scopes company-level modules and the live source-data workspace to one of the 57 project companies.",
     )
-
-    return options[selected_label]
+    return labels[selected_label]
 
 
 # =========================================================
@@ -782,220 +775,259 @@ def render_financial_intelligence(db, symbol):
     )
     st.caption(
         f"Active company: {symbol or 'Not selected'} · "
-        "Change the selection using the Active Company control in the sidebar."
+        "Use the Active Company selector in the sidebar to switch among the 57 project companies."
     )
+    if not symbol:
+        st.warning("Select a company from the Active Company selector to inspect its financial intelligence.")
+        return
 
+    coverage = get_financial_coverage(db, symbol)
     records = get_validated_financial_data(db, symbol)
     report = get_financial_performance_report(db, symbol)
 
+    st.markdown("### Financial data coverage")
+    coverage_items = [
+        ("Validated metrics", "validated_records"),
+        ("Pending candidates", "pending_records"),
+        ("Pending review", "pending_review_records"),
+        ("Rejected candidates", "rejected_records"),
+        ("Extracted pages", "extracted_pages"),
+        ("Evidence records", "extracted_evidence"),
+        ("Stored candidates", "total_candidates"),
+    ]
+    coverage_cols = st.columns(4)
+    for index, (label, key) in enumerate(coverage_items):
+        coverage_cols[index % 4].metric(label, coverage.get(key, 0))
+
     if not records:
-        coverage = get_financial_coverage(db, symbol) if symbol else {}
         st.info(
-            "No validated financial metrics are currently available for this company. "
-            "Unvalidated or incomplete candidates are not presented as confirmed financial results."
+            "No validated financial metrics are stored for this company yet. "
+            "The counts above reflect persisted records only; extracted PDF pages are not automatically validated financial metrics."
         )
-        cols = st.columns(5)
-        for col, label, key in zip(
-            cols,
-            ["Validated metrics", "Pending candidates", "Rejected candidates", "Extracted pages", "Evidence records"],
-            ["validated_records", "pending_records", "rejected_records", "extracted_pages", "extracted_evidence"],
+
+    with st.expander("Run read-only financial extraction preview", expanded=not bool(records)):
+        st.write(
+            "Scan this company's extracted page text with the existing conservative financial parser. "
+            "This preview does not write candidates or change validation statuses in MongoDB."
+        )
+        if st.button(
+            "Run extraction preview",
+            key=f"financial_extraction_preview_{symbol}",
+            type="primary",
         ):
-            col.metric(label, coverage.get(key, 0))
-        st.caption(
-            "This workspace is restricted to the frozen 57-company cohort. "
-            "A company being registered does not imply that its financial records have been extracted and validated."
+            with st.spinner(f"Scanning extracted pages for {symbol}..."):
+                try:
+                    st.session_state[f"financial_extraction_preview_result_{symbol}"] = (
+                        get_financial_extraction_preview(db, symbol)
+                    )
+                    st.session_state.pop(f"financial_extraction_preview_error_{symbol}", None)
+                except Exception as error:
+                    st.session_state[f"financial_extraction_preview_error_{symbol}"] = (
+                        f"{type(error).__name__}: {error}"
+                    )
+
+        preview_error = st.session_state.get(
+            f"financial_extraction_preview_error_{symbol}"
         )
-        return
+        if preview_error:
+            st.error(f"Extraction preview failed: {preview_error}")
 
-    df = pd.DataFrame(records)
+        preview = st.session_state.get(
+            f"financial_extraction_preview_result_{symbol}"
+        )
+        if preview:
+            p1, p2, p3 = st.columns(3)
+            p1.metric("Pages scanned", preview.get("pages_scanned", 0))
+            p2.metric("Parser candidates", preview.get("candidate_count", 0))
+            p3.metric("Example rows shown", len(preview.get("examples", [])))
+            st.caption(
+                "Read-only preview · candidates remain unpersisted and unvalidated. "
+                "A candidate is not a confirmed financial result."
+            )
+            outcomes = preview.get("page_outcomes", {})
+            if outcomes:
+                st.markdown("**Page parser outcomes**")
+                st.dataframe(
+                    pd.DataFrame([
+                        {"Outcome": pretty_label(key), "Pages": value}
+                        for key, value in sorted(outcomes.items())
+                    ]),
+                    use_container_width=True,
+                    hide_index=True,
+                )
+            examples = preview.get("examples", [])
+            if examples:
+                st.markdown("**Candidate examples**")
+                example_df = pd.DataFrame(examples)
+                visible = [
+                    field for field in [
+                        "metric", "metric_value", "unit", "period_label",
+                        "consolidation", "page_number", "source_excerpt",
+                    ] if field in example_df.columns
+                ]
+                st.dataframe(
+                    example_df[visible].rename(columns={
+                        "metric": "Metric",
+                        "metric_value": "Candidate value",
+                        "unit": "Unit",
+                        "period_label": "Period",
+                        "consolidation": "Basis",
+                        "page_number": "PDF page",
+                        "source_excerpt": "Source excerpt",
+                    }),
+                    use_container_width=True,
+                    hide_index=True,
+                )
+            elif preview.get("pages_scanned", 0):
+                st.info(
+                    "The parser found no unambiguous candidate rows in the scanned pages. "
+                    "See page outcomes above to understand which conservative checks were not met."
+                )
+            else:
+                st.warning(
+                    "No page records with readable text and a document hash were found for this company."
+                )
 
-    if "metric" not in df.columns or "metric_value" not in df.columns:
-        st.error("Financial records do not contain the expected metric fields.")
-        return
+    if records:
+        df = pd.DataFrame(records)
+        if "metric" not in df.columns or "metric_value" not in df.columns:
+            st.error("Financial records do not contain the expected metric fields.")
+            return
 
-    df["metric_value"] = pd.to_numeric(
-        df["metric_value"], errors="coerce"
-    )
-    df = df.dropna(subset=["metric_value"])
+        df["metric_value"] = pd.to_numeric(df["metric_value"], errors="coerce")
+        df = df.dropna(subset=["metric_value"])
+        if "period_label" not in df.columns:
+            df["period_label"] = "Period not recorded"
+        periods = sorted(df["period_label"].dropna().astype(str).unique().tolist())
 
-    if "period_label" not in df.columns:
-        df["period_label"] = "Period not recorded"
-    periods = sorted(
-        df["period_label"].dropna().astype(str).unique().tolist()
-    )
+        col1, col2, col3 = st.columns(3)
+        consolidation_values = sorted(
+            value for value in df.get("consolidation", pd.Series(dtype=str))
+            .dropna().astype(str).unique().tolist()
+        )
+        col1.metric("Validated metric records", len(df))
+        col2.metric("Reporting periods", len(periods))
+        col3.metric(
+            "Consolidation",
+            ", ".join(consolidation_values) if consolidation_values else "Not recorded"
+        )
 
-    col1, col2, col3 = st.columns(3)
-    consolidation_values = sorted(
-        value for value in df.get("consolidation", pd.Series(dtype=str))
-        .dropna().astype(str).unique().tolist()
-    )
-    col1.metric("Validated metric records", len(df))
-    col2.metric("Reporting periods", len(periods))
-    col3.metric(
-        "Consolidation",
-        ", ".join(consolidation_values) if consolidation_values else "Not recorded"
-    )
-
-    st.markdown("### Financial trend explorer")
-
-    metric_labels = {
-        "revenue_from_operations": "Revenue from operations",
-        "profit_after_tax": "Profit after tax",
-        "total_income": "Total income",
-        "total_expenses": "Total expenses",
-        "other_income": "Other income",
-        "profit_for_the_year": "Profit for the year",
-        "profit_attributable_to_owners": "Profit attributable to owners",
-        "basic_eps": "Basic EPS",
-    }
-
-    available_metrics = sorted(
-        df["metric"].dropna().unique().tolist()
-    )
-
-    default_metrics = [
-        metric for metric in [
-            "revenue_from_operations",
-            "profit_after_tax",
-            "total_income",
+        st.markdown("### Financial trend explorer")
+        metric_labels = {
+            "revenue_from_operations": "Revenue from operations",
+            "profit_after_tax": "Profit after tax",
+            "total_income": "Total income",
+            "total_expenses": "Total expenses",
+            "other_income": "Other income",
+            "profit_for_the_year": "Profit for the year",
+            "profit_attributable_to_owners": "Profit attributable to owners",
+            "basic_eps": "Basic EPS",
+        }
+        available_metrics = sorted(df["metric"].dropna().unique().tolist())
+        default_metrics = [
+            metric for metric in [
+                "revenue_from_operations", "profit_after_tax", "total_income",
+            ] if metric in available_metrics
         ]
-        if metric in available_metrics
-    ]
-
-    selected_metrics = st.multiselect(
-        "Select financial metrics",
-        available_metrics,
-        default=default_metrics,
-        format_func=lambda x: metric_labels.get(
-            x, pretty_label(x)
-        ),
-    )
-
-    chart_df = df[df["metric"].isin(selected_metrics)].copy()
-
-    if not chart_df.empty:
-        # A chart must not combine unlike units or consolidation bases.
-        if "unit" not in chart_df.columns:
-            chart_df["unit"] = "Unit not recorded"
-        if "consolidation" not in chart_df.columns:
-            chart_df["consolidation"] = "Basis not recorded"
-        chart_df["unit"] = chart_df["unit"].fillna("Unit not recorded")
-        chart_df["consolidation"] = chart_df["consolidation"].fillna("Basis not recorded")
-
-        identity = ["metric", "period_label", "consolidation", "unit"]
-        value_counts = chart_df.groupby(identity, dropna=False)["metric_value"].nunique()
-        conflict_keys = set(
-            key for key, count in value_counts.items() if count > 1
+        selected_metrics = st.multiselect(
+            "Select financial metrics",
+            available_metrics,
+            default=default_metrics,
+            format_func=lambda x: metric_labels.get(x, pretty_label(x)),
         )
-        if conflict_keys:
-            st.warning(
-                f"{len(conflict_keys)} metric-period combination(s) have conflicting "
-                "validated values across source documents. They are excluded from the trend chart "
-                "until reviewed; the source records remain visible below."
+        chart_df = df[df["metric"].isin(selected_metrics)].copy()
+        if not chart_df.empty:
+            if "unit" not in chart_df.columns:
+                chart_df["unit"] = "Unit not recorded"
+            if "consolidation" not in chart_df.columns:
+                chart_df["consolidation"] = "Basis not recorded"
+            chart_df["unit"] = chart_df["unit"].fillna("Unit not recorded")
+            chart_df["consolidation"] = chart_df["consolidation"].fillna("Basis not recorded")
+            identity = ["metric", "period_label", "consolidation", "unit"]
+            value_counts = chart_df.groupby(identity, dropna=False)["metric_value"].nunique()
+            conflict_keys = set(
+                key for key, count in value_counts.items() if count > 1
             )
-            conflict_mask = chart_df.apply(
-                lambda row: (
-                    row["metric"], row["period_label"],
-                    row["consolidation"], row["unit"]
-                ) in conflict_keys,
-                axis=1,
+            if conflict_keys:
+                st.warning(
+                    f"{len(conflict_keys)} metric-period combination(s) have conflicting "
+                    "validated values across source documents. They are excluded from the trend chart "
+                    "until reviewed; the source records remain visible below."
+                )
+                conflict_mask = chart_df.apply(
+                    lambda row: (
+                        row["metric"], row["period_label"],
+                        row["consolidation"], row["unit"]
+                    ) in conflict_keys,
+                    axis=1,
+                )
+                chart_df = chart_df.loc[~conflict_mask].copy()
+            chart_df = chart_df.drop_duplicates(
+                subset=identity + ["metric_value"], keep="first",
             )
-            chart_df = chart_df.loc[~conflict_mask].copy()
+            for (unit, basis), unit_df in chart_df.groupby(
+                ["unit", "consolidation"], dropna=False
+            ):
+                unit_label = "Unit not recorded" if pd.isna(unit) or not unit else str(unit)
+                basis_label = "Basis not recorded" if pd.isna(basis) or not basis else str(basis)
+                st.markdown(f"#### Trend · {unit_label} · {basis_label}")
+                chart_data = unit_df.pivot_table(
+                    index="period_label", columns="metric",
+                    values="metric_value", aggfunc="first",
+                ).sort_index()
+                chart_data.columns = [
+                    metric_labels.get(metric, pretty_label(metric))
+                    for metric in chart_data.columns
+                ]
+                if not chart_data.empty:
+                    st.line_chart(chart_data, use_container_width=True)
+            if chart_df.empty:
+                st.info("No unambiguous metric-period values remain for plotting.")
+        else:
+            st.info("Select one or more metrics to display the trend.")
 
-        # Equal-value duplicate records are safe to collapse for plotting.
-        chart_df = chart_df.drop_duplicates(
-            subset=identity + ["metric_value"],
-            keep="first",
+        st.markdown("### Validated financial records")
+        display_df = df.copy()
+        display_df["metric"] = display_df["metric"].map(
+            lambda x: metric_labels.get(x, pretty_label(x))
         )
-        for (unit, basis), unit_df in chart_df.groupby(
-            ["unit", "consolidation"], dropna=False
-        ):
-            unit_label = "Unit not recorded" if pd.isna(unit) or not unit else str(unit)
-            basis_label = "Basis not recorded" if pd.isna(basis) or not basis else str(basis)
-            st.markdown(f"#### Trend · {unit_label} · {basis_label}")
-            chart_data = unit_df.pivot_table(
-                index="period_label",
-                columns="metric",
-                values="metric_value",
-                aggfunc="first",
-            ).sort_index()
-            chart_data.columns = [
-                metric_labels.get(metric, pretty_label(metric))
-                for metric in chart_data.columns
-            ]
-            if not chart_data.empty:
-                st.line_chart(chart_data, use_container_width=True)
-        if chart_df.empty:
-            st.info("No unambiguous metric-period values remain for plotting.")
-    else:
-        st.info("Select one or more metrics to display the trend.")
-
-    st.markdown("### Validated financial records")
-
-    display_df = df.copy()
-    display_df["metric"] = display_df["metric"].map(
-        lambda x: metric_labels.get(x, pretty_label(x))
-    )
-
-    columns = [
-        "metric",
-        "period_label",
-        "metric_value",
-        "unit",
-        "consolidation",
-        "document_sha256",
-        "document_url",
-        "page_number",
-        "page_number_convention",
-        "printed_page_number",
-        "validation_status",
-    ]
-
-    available_columns = [
-        c for c in columns if c in display_df.columns
-    ]
-
-    st.dataframe(
-        display_df[available_columns].rename(columns={
-            "metric": "Metric",
-            "period_label": "Period",
-            "metric_value": "Value",
-            "unit": "Unit",
-            "consolidation": "Basis",
-            "document_sha256": "Document SHA-256",
-            "document_url": "Source URL",
-            "page_number": "PDF page reference",
-            "page_number_convention": "Page convention",
-            "printed_page_number": "Printed page",
-            "validation_status": "Validation",
-        }),
-        use_container_width=True,
-        hide_index=True,
-    )
+        columns = [
+            "metric", "period_label", "metric_value", "unit", "consolidation",
+            "document_sha256", "document_url", "page_number",
+            "page_number_convention", "printed_page_number", "validation_status",
+        ]
+        available_columns = [column for column in columns if column in display_df.columns]
+        st.dataframe(
+            display_df[available_columns].rename(columns={
+                "metric": "Metric", "period_label": "Period",
+                "metric_value": "Value", "unit": "Unit",
+                "consolidation": "Basis", "document_sha256": "Document SHA-256",
+                "document_url": "Source URL", "page_number": "PDF page reference",
+                "page_number_convention": "Page convention",
+                "printed_page_number": "Printed page",
+                "validation_status": "Validation",
+            }),
+            use_container_width=True,
+            hide_index=True,
+        )
 
     if not report:
-        st.info("No financial performance report is stored for this company.")
+        st.info("No financial performance report is available for this company yet.")
         return
 
     st.markdown("### Performance analysis")
-
     growth = report.get("growth_analysis", {})
     profitability = report.get("profitability_analysis", {})
-
     if isinstance(growth, dict) and growth:
         st.markdown("#### Year-on-year growth")
         display_structured_data(growth)
-
     if isinstance(profitability, dict) and profitability:
         st.markdown("#### Profitability indicators")
         display_profitability_indicators(profitability)
-
     st.markdown("#### Business insights")
     display_findings(report.get("business_insights", []))
-
     st.markdown("#### Source references")
     display_source_references(report.get("source_references", []))
-
     display_report_details("Additional performance report details", report)
 
 
@@ -1421,7 +1453,7 @@ def render_evidence_explorer(db, symbol):
 # AI RESEARCH
 # =========================================================
 
-def render_ai_research(db):
+def render_ai_research(db, symbol=None):
     render_page_header(
         "RESEARCH WORKSPACE",
         "AI Research",
@@ -1433,9 +1465,12 @@ def render_ai_research(db):
         "mock AI provider. This interface displays persisted research records; "
         "live API-generated answers are not enabled."
     )
+    if symbol:
+        st.caption(f"Active company filter: {symbol}")
 
-    records = get_research_records(db, limit=50)
-    sessions = get_research_sessions(db, limit=50)
+
+    records = get_research_records(db, symbol=symbol, limit=50)
+    sessions = get_research_sessions(db, symbol=symbol, limit=50)
 
     col1, col2 = st.columns(2)
     col1.metric("Research records", len(records))
@@ -1833,20 +1868,14 @@ def main():
 
         symbol = None
 
-        company_pages = [
-            "Financial Intelligence",
-            "Anomaly Detection",
-            "Strategic Intelligence",
-            "Evidence Explorer",
-        ]
-
-        if selected_page in company_pages:
+        if selected_page not in {"Overview", "Company Explorer"}:
             with st.sidebar:
                 st.markdown(
                     '<div class="cl-eyebrow">ACTIVE COMPANY</div>',
                     unsafe_allow_html=True,
                 )
                 symbol = get_selected_company(db)
+                st.caption("Company-level views and the live source workspace use this selection. Portfolio reports remain cohort-wide.")
 
         try:
             if selected_page == "Overview":
@@ -1874,7 +1903,7 @@ def main():
                 render_evidence_explorer(db, symbol)
 
             elif selected_page == "AI Research":
-                render_ai_research(db)
+                render_ai_research(db, symbol)
 
             elif selected_page == "Operations Centre":
                 render_operations(db)
