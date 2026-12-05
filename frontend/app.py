@@ -1046,12 +1046,48 @@ def render_anomaly_detection(db, symbol):
         "Change the selection using the Active Company control in the sidebar."
     )
 
-    report = get_anomaly_report(db, symbol)
+    if not symbol:
+        st.warning("Select a company from the Active Company selector to run anomaly screening.")
+        return
+
+    coverage = get_financial_coverage(db, symbol)
+    st.metric("Validated financial inputs", coverage.get("validated_records", 0))
+    if coverage.get("validated_records", 0) == 0:
+        st.info(
+            "Anomaly screening requires validated financial metrics. "
+            "This company currently has no stored validated inputs, so the detector cannot produce evidence-based anomaly findings yet. "
+            "Use Financial Intelligence to run the read-only extraction preview first."
+        )
+
+    preview_key = f"anomaly_preview_result_{symbol}"
+    if st.button(
+        "Run read-only anomaly screening",
+        key=f"run_anomaly_preview_{symbol}",
+        type="primary",
+        help="Rebuild the deterministic anomaly report from currently validated financial data without writing to MongoDB.",
+    ):
+        with st.spinner(f"Running anomaly screening for {symbol}..."):
+            try:
+                performance = get_financial_performance_report(db, symbol)
+                from intelligence.generalized_financial_anomaly_detector import build_anomaly_report
+                st.session_state[preview_key] = build_anomaly_report(performance)
+                st.session_state.pop(f"anomaly_preview_error_{symbol}", None)
+            except Exception as error:
+                st.session_state[f"anomaly_preview_error_{symbol}"] = (
+                    f"{type(error).__name__}: {error}"
+                )
+
+    if st.session_state.get(f"anomaly_preview_error_{symbol}"):
+        st.error(st.session_state[f"anomaly_preview_error_{symbol']}")
+
+    report = st.session_state.get(preview_key)
+    if report is None:
+        report = get_anomaly_report(db, symbol)
 
     if not report:
         render_empty_state(
             "No anomaly report available",
-            "Run the financial anomaly detector to populate this workspace.",
+            "Run the read-only anomaly preview after validated financial inputs are available.",
         )
         return
 
