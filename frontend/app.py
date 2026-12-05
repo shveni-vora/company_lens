@@ -353,10 +353,12 @@ def display_source_references(references):
                 f"**Printed page:** "
                 f"{source.get('printed_page_number', 'Not specified')}"
             )
-            st.write(
-                f"**PDF page index:** "
-                f"{source.get('pdf_page_index', 'Not specified')}"
+            page_reference = source.get(
+                "pdf_page_number", source.get("pdf_page_index", "Not specified")
             )
+            st.write(f"**PDF page reference:** {page_reference}")
+            if source.get("page_number_convention"):
+                st.caption(source["page_number_convention"])
             st.write(
                 f"**Validation:** "
                 f"{source.get('validation_status') or 'Not recorded'}"
@@ -870,6 +872,7 @@ def render_financial_intelligence(db, symbol):
         "metric_value",
         "unit",
         "page_number",
+        "page_number_convention",
         "printed_page_number",
         "validation_status",
     ]
@@ -884,7 +887,8 @@ def render_financial_intelligence(db, symbol):
             "period_label": "Period",
             "metric_value": "Value",
             "unit": "Unit",
-            "page_number": "PDF page index",
+            "page_number": "PDF page reference",
+            "page_number_convention": "Page convention",
             "printed_page_number": "Printed page",
             "validation_status": "Validation",
         }),
@@ -1288,12 +1292,14 @@ def render_evidence_explorer(db, symbol):
                 f"{record.get('unit', '')}"
             )
             st.write(
-                f"**PDF page index:** {record.get('page_number', '—')}"
+                f"**PDF page reference:** {record.get('page_number', '—')}"
             )
             st.write(
                 f"**Printed page:** "
-                f"{record.get('printed_page_number', '—')}"
+                f"{record.get('printed_page_number') or 'Not recorded'}"
             )
+            if record.get("page_number_convention"):
+                st.caption(record["page_number_convention"])
             st.write(
                 f"**Consolidation:** "
                 f"{record.get('consolidation', '—')}"
