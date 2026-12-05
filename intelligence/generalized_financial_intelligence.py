@@ -175,6 +175,8 @@ def build_company_analysis(db, symbol, consolidation=None):
                 revenue_current.get("unit") == revenue_previous.get("unit")
                 and pat_current.get("unit") == pat_previous.get("unit")
                 and revenue_current.get("unit") == pat_current.get("unit")
+                and revenue_current.get("document_sha256") == pat_current.get("document_sha256")
+                and revenue_previous.get("document_sha256") == pat_previous.get("document_sha256")
             )
             if units_match:
                 pair = (current, previous)
@@ -242,6 +244,8 @@ def build_company_analysis(db, symbol, consolidation=None):
             current.get("unit") != previous.get("unit")
             or current.get("unit") != current_revenue.get("unit")
             or previous.get("unit") != previous_revenue.get("unit")
+            or current.get("document_sha256") != current_revenue.get("document_sha256")
+            or previous.get("document_sha256") != previous_revenue.get("document_sha256")
         ):
             return None
         current_value = margin(current["metric_value"], current_revenue["metric_value"])
