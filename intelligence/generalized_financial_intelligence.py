@@ -120,6 +120,21 @@ def build_company_analysis(db, symbol, consolidation=None):
         else:
             consolidation = "not_available"
 
+    if consolidation not in {"consolidated", "standalone"}:
+        return {
+            "company_symbol": symbol,
+            "analysis_type": ANALYSIS_TYPE,
+            "analysis_version": ANALYSIS_VERSION,
+            "report_status": "insufficient_data",
+            "input_validation_status": "insufficient_data",
+            "consolidation": consolidation,
+            "available_consolidation_bases": available_bases,
+            "limitations": [
+                "A clearly identified consolidated or standalone basis is required; unknown-basis records are not analysed."
+            ],
+            "generated_at": datetime.now(timezone.utc),
+        }
+
     records = [
         item for item in records
         if item.get("consolidation") == consolidation
