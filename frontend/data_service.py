@@ -412,25 +412,39 @@ def get_research_sessions(db, symbol=None, limit=50):
     )
 
 
-def get_agent_tasks(db, limit=100):
-    query = {
-        "$or": [
+def get_agent_tasks(db, symbol=None, limit=100):
+    """Return cohort tasks, optionally narrowed to one selected company."""
+    if symbol:
+        query = _and_query(
             _scope_query(db),
-            {"company_symbol": {"$exists": False}},
-            {"company_symbol": None},
-        ]
-    }
+            {"company_symbol": symbol},
+        )
+    else:
+        query = {
+            "$or": [
+                _scope_query(db),
+                {"company_symbol": {"$exists": False}},
+                {"company_symbol": None},
+            ]
+        }
     return list(db.agent_tasks.find(query).sort("created_at", -1).limit(limit))
 
 
-def get_task_status_counts(db):
-    query = {
-        "$or": [
+def get_task_status_counts(db, symbol=None):
+    """Aggregate task states for the cohort or one selected company."""
+    if symbol:
+        query = _and_query(
             _scope_query(db),
-            {"company_symbol": {"$exists": False}},
-            {"company_symbol": None},
-        ]
-    }
+            {"company_symbol": symbol},
+        )
+    else:
+        query = {
+            "$or": [
+                _scope_query(db),
+                {"company_symbol": {"$exists": False}},
+                {"company_symbol": None},
+            ]
+        }
     result = {}
     for item in db.agent_tasks.aggregate([
         {"$match": query},

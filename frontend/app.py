@@ -1195,7 +1195,7 @@ def render_strategic_intelligence(db, symbol):
 # =========================================================
 
 
-def render_opportunity_radar(db):
+def render_opportunity_radar(db, symbol=None):
     render_page_header(
         "CROSS-COMPANY INTELLIGENCE",
         "Opportunity Radar",
@@ -1213,6 +1213,44 @@ def render_opportunity_radar(db):
 
     coverage = report.get("coverage", {})
     summary = report.get("summary", {})
+    all_opportunities = report.get("opportunities", [])
+    opportunities = all_opportunities
+
+    if symbol:
+        focused_opportunities = []
+        for item in all_opportunities:
+            participating_symbols = item.get("companies", [])
+            if symbol not in participating_symbols:
+                continue
+            company_evidence = [
+                evidence for evidence in item.get("evidence", [])
+                if evidence.get("company_symbol") == symbol
+            ]
+            focused_opportunities.append({
+                **item,
+                "selected_company": symbol,
+                "selected_company_evidence_count": len(company_evidence),
+                "peer_companies": [
+                    peer for peer in participating_symbols if peer != symbol
+                ],
+                "evidence": company_evidence,
+            })
+        opportunities = focused_opportunities
+        summary = {
+            "selected_company": symbol,
+            "relevant_themes": len(opportunities),
+            "selected_company_evidence_records": sum(
+                item.get("selected_company_evidence_count", 0)
+                for item in opportunities
+            ),
+            "themes_with_peer_evidence": sum(
+                1 for item in opportunities if item.get("peer_companies")
+            ),
+        }
+        st.caption(
+            f"Company focus: {symbol}. Themes are shown only when the selected company "
+            "has source evidence; peer breadth is retained for comparison."
+        )
 
     if not isinstance(coverage, dict):
         coverage = {}
@@ -1296,9 +1334,13 @@ def render_opportunity_radar(db):
 
     st.markdown("### Identified themes")
 
-    opportunities = report.get("opportunities", [])
-
-    display_findings(opportunities)
+    if symbol and not opportunities:
+        st.info(
+            f"No cross-company opportunity themes currently contain source evidence "
+            f"for {symbol}. The cohort-wide radar remains available as peer context."
+        )
+    else:
+        display_findings(opportunities)
 
     if report.get("limitations"):
         st.markdown("### Coverage limitations")
@@ -1316,7 +1358,7 @@ def render_opportunity_radar(db):
 # INTELLIGENCE SCORECARD
 # =========================================================
 
-def render_scorecard(db):
+def render_scorecard(db, symbol=None):
     render_page_header(
         "COMPANY QUALITY FRAMEWORK",
         "Company Intelligence Scorecard",
@@ -1333,10 +1375,20 @@ def render_scorecard(db):
         return
 
     summary = report.get("summary", {})
-    scorecards = report.get("scorecards", [])
+    all_scorecards = report.get("scorecards", [])
+    scorecards = all_scorecards
+    if symbol:
+        scorecards = [
+            item for item in all_scorecards
+            if item.get("company_symbol") == symbol
+        ]
+        st.caption(
+            f"Company focus: {symbol}. The selected company's scorecard is shown first; "
+            "cohort-wide comparisons remain available below."
+        )
 
     if isinstance(summary, dict) and summary:
-        st.markdown("### Coverage summary")
+        st.markdown("### Cohort coverage summary")
         display_structured_data(summary)
 
     if isinstance(scorecards, list) and scorecards:
@@ -1360,10 +1412,33 @@ def render_scorecard(db):
 
         for item in scorecards:
             if isinstance(item, dict):
-                symbol = item.get("company_symbol", "Company")
-
-                with st.expander(f"Scorecard details — {symbol}"):
+                company_label = item.get("company_symbol", "Company")
+                with st.expander(f"Scorecard details — {company_label}"):
                     display_structured_data(item)
+
+    if symbol:
+        if not scorecards:
+            st.info(
+                f"No scorecard record is available for {symbol}. "
+                "The scorecard will remain partial until its underlying financial, "
+                "strategic, risk and evidence inputs are available."
+            )
+        with st.expander("Cohort-wide scorecards · all 57 companies"):
+            cohort_rows = [
+                {
+                    pretty_label(key): value
+                    for key, value in item.items()
+                    if is_scalar(value)
+                }
+                for item in all_scorecards
+                if isinstance(item, dict)
+            ]
+            if cohort_rows:
+                st.dataframe(
+                    pd.DataFrame(cohort_rows),
+                    use_container_width=True,
+                    hide_index=True,
+                )
 
     if report.get("limitations"):
         st.markdown("### Scoring limitations")
@@ -1375,7 +1450,11 @@ def render_scorecard(db):
         "credit ratings or audited opinions."
     )
 
-    display_report_details("Additional scorecard details", report)
+    report_details = {
+        key: value for key, value in report.items()
+        if key != "scorecards"
+    }
+    display_report_details("Additional scorecard report details", report_details)
 
 
 # =========================================================
@@ -1397,26 +1476,47 @@ def render_evidence_explorer(db, symbol):
     graph = get_evidence_graph_report(db)
 
     if graph:
-        summary = graph.get("summary", {})
-        node_counts = graph.get("node_type_counts", {})
-        relationship_counts = graph.get("relationship_counts", {})
+        graph_nodes = graph.get("nodes", [])
+        graph_edges = graph.get("edges", [])
+        if symbol:
+            graph_nodes = [
+                node for node in graph_nodes
+                if node.get("company_symbol") == symbol
+            ]
+            selected_node_ids = {
+                node.get("node_id") for node in graph_nodes
+                if node.get("node_id")
+            }
+            graph_edges = [
+                edge for edge in graph_edges
+                if edge.get("source") in selected_node_ids
+                and edge.get("target") in selected_node_ids
+            ]
+
+        node_counts = {}
+        for node in graph_nodes:
+            node_type = node.get("node_type", "unknown")
+            node_counts[node_type] = node_counts.get(node_type, 0) + 1
+
+        relationship_counts = {}
+        for edge in graph_edges:
+            relationship = edge.get("relationship", "unknown")
+            relationship_counts[relationship] = (
+                relationship_counts.get(relationship, 0) + 1
+            )
+
+        graph_summary = {
+            "total_nodes": len(graph_nodes),
+            "total_edges": len(graph_edges),
+        }
 
         st.markdown("### Evidence graph")
+        if symbol:
+            st.caption(f"Graph subnetwork for {symbol}; no other company's nodes are included.")
 
         col1, col2, col3 = st.columns(3)
-
-        col1.metric(
-            "Graph nodes",
-            summary.get("total_nodes", "—")
-            if isinstance(summary, dict) else "—",
-        )
-
-        col2.metric(
-            "Graph edges",
-            summary.get("total_edges", "—")
-            if isinstance(summary, dict) else "—",
-        )
-
+        col1.metric("Graph nodes", graph_summary["total_nodes"])
+        col2.metric("Graph edges", graph_summary["total_edges"])
         col3.metric("Evidence records", len(records))
 
         if node_counts:
@@ -1441,7 +1541,15 @@ def render_evidence_explorer(db, symbol):
                 hide_index=True,
             )
 
-        display_report_details("Additional graph report details", graph)
+        graph_view = {
+            **graph,
+            "nodes": graph_nodes,
+            "edges": graph_edges,
+            "summary": graph_summary,
+            "node_type_counts": node_counts,
+            "relationship_counts": relationship_counts,
+        }
+        display_report_details("Additional graph report details", graph_view)
 
     st.markdown("### Validated source evidence")
 
@@ -1506,7 +1614,43 @@ def render_ai_research(db, symbol=None):
     )
     if symbol:
         st.caption(f"Active company filter: {symbol}")
-
+        company = get_company(db, symbol) or {}
+        company_name = company.get("company_name") or symbol
+        with st.container(border=True):
+            st.markdown("### Ask a company research question")
+            question = st.text_area(
+                "Research question",
+                placeholder=(
+                    f"Example: What are the key revenue, profitability and strategic "
+                    f"developments for {company_name}?"
+                ),
+                key=f"ai_research_question_{symbol}",
+                height=100,
+            )
+            if st.button(
+                f"Research {symbol}",
+                key=f"run_ai_research_{symbol}",
+                type="primary",
+            ):
+                if not question.strip():
+                    st.warning("Enter a research question before starting.")
+                else:
+                    scoped_question = (
+                        f"{company_name} ({symbol}): {question.strip()}"
+                    )
+                    try:
+                        from intelligence.ai_research_engine import run_research
+                        with st.spinner(f"Researching {company_name}..."):
+                            run_research(scoped_question)
+                        st.success(
+                            f"Research request processed for {symbol}. "
+                            "The saved result appears in Previous research below."
+                        )
+                    except Exception as error:
+                        st.error(
+                            "Research could not be saved or completed: "
+                            f"{type(error).__name__}: {error}"
+                        )
 
     records = get_research_records(db, symbol=symbol, limit=50)
     sessions = get_research_sessions(db, symbol=symbol, limit=50)
@@ -1621,15 +1765,24 @@ def render_ai_research(db, symbol=None):
 # OPERATIONS CENTRE
 # =========================================================
 
-def render_operations(db):
+def render_operations(db, symbol=None):
     render_page_header(
         "SYSTEM OPERATIONS",
         "Operations Centre",
-        "Monitor document processing, agent execution and pipeline activity.",
+        (
+            f"Monitor {symbol} document processing, agent execution and pipeline activity."
+            if symbol else
+            "Monitor document processing, agent execution and pipeline activity."
+        ),
     )
+    if symbol:
+        st.caption(
+            f"Active company: {symbol}. Task metrics, task ledger and filing records "
+            "are filtered to this company; cohort coverage remains available for comparison."
+        )
 
-    task_status = get_task_status_counts(db)
-    tasks = get_agent_tasks(db, limit=100)
+    task_status = get_task_status_counts(db, symbol=symbol)
+    tasks = get_agent_tasks(db, symbol=symbol, limit=100)
 
     cols = st.columns(4)
 
@@ -1699,12 +1852,36 @@ def render_operations(db):
         f"{len(discovered_symbols)} with discovered filings · "
         f"{len(extracted_symbols)} with extracted filings"
     )
-    if company_rows:
-        st.dataframe(pd.DataFrame(company_rows), use_container_width=True, hide_index=True)
+    if symbol:
+        selected_rows = [
+            row for row in company_rows if row.get("Symbol") == symbol
+        ]
+        st.markdown(f"#### Selected company · {symbol}")
+        if selected_rows:
+            st.dataframe(
+                pd.DataFrame(selected_rows),
+                use_container_width=True,
+                hide_index=True,
+            )
+        else:
+            st.info("The selected company is not present in the current cohort registry.")
+        with st.expander("All 57 company processing coverage"):
+            if company_rows:
+                st.dataframe(
+                    pd.DataFrame(company_rows),
+                    use_container_width=True,
+                    hide_index=True,
+                )
+    elif company_rows:
+        st.dataframe(
+            pd.DataFrame(company_rows),
+            use_container_width=True,
+            hide_index=True,
+        )
 
     st.markdown("### Document pipeline")
 
-    filings = get_filings(db, limit=100)
+    filings = get_filings(db, symbol=symbol, limit=100)
 
     if filings:
         rows = []
@@ -1914,7 +2091,10 @@ def main():
                     unsafe_allow_html=True,
                 )
                 symbol = get_selected_company(db)
-                st.caption("Company-level views and the live source workspace use this selection. Portfolio reports remain cohort-wide.")
+                st.caption(
+                "All company modules use this selection. Opportunity Radar retains peer context, "
+                "while Operations Centre also preserves the full-cohort coverage view."
+            )
 
         try:
             if selected_page == "Overview":
@@ -1933,10 +2113,10 @@ def main():
                 render_strategic_intelligence(db, symbol)
 
             elif selected_page == "Opportunity Radar":
-                render_opportunity_radar(db)
+                render_opportunity_radar(db, symbol)
 
             elif selected_page == "Intelligence Scorecard":
-                render_scorecard(db)
+                render_scorecard(db, symbol)
 
             elif selected_page == "Evidence Explorer":
                 render_evidence_explorer(db, symbol)
@@ -1945,7 +2125,7 @@ def main():
                 render_ai_research(db, symbol)
 
             elif selected_page == "Operations Centre":
-                render_operations(db)
+                render_operations(db, symbol)
 
         except Exception as page_error:
             st.error(
