@@ -41,19 +41,28 @@ def evaluate_research_quality(db, symbols):
         ]
     }
     evaluated = 0
+    failed = 0
     for record in db.research_queries.find(query):
-        evaluation = evaluate_research_record(record)
-        db.research_queries.update_one(
-            {"_id": record["_id"]},
-            {
-                "$set": {
-                    "quality_evaluation": evaluation,
-                    "quality_evaluated_at": evaluation["evaluated_at"],
-                }
-            },
-        )
-        evaluated += 1
-    return evaluated
+        try:
+            evaluation = evaluate_research_record(record)
+            db.research_queries.update_one(
+                {"_id": record["_id"]},
+                {
+                    "$set": {
+                        "quality_evaluation": evaluation,
+                        "quality_evaluated_at": evaluation["evaluated_at"],
+                    }
+                },
+            )
+            evaluated += 1
+        except Exception as error:
+            failed += 1
+            print(
+                "Research quality evaluation skipped for record",
+                record.get("_id"),
+                f"({type(error).__name__}: {error})",
+            )
+    return {"evaluated": evaluated, "failed": failed}
 
 
 def run_project_intelligence(write=False):
@@ -123,11 +132,11 @@ def run_project_intelligence(write=False):
                 f"{performance.get('report_status')}"
             )
 
-        quality_evaluated = evaluate_research_quality(db, symbols)
+        quality_summary = evaluate_research_quality(db, symbols)
         print("\nFinancial validation totals:", dict(validation_totals))
         print("Performance reports generated:", performance_generated)
         print("Anomaly reports generated:", anomaly_generated)
-        print("Research records quality-evaluated:", quality_evaluated)
+        print("Research quality evaluation:", quality_summary)
     finally:
         client.close()
 
