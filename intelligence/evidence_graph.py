@@ -423,7 +423,7 @@ def generate_evidence_graph():
             db["intelligence_reports"].find({
                 "report_type": "financial_anomaly_detection",
                 "company_symbol": {"$in": project_symbols},
-            })
+            }).sort("generated_at", -1)
         )
 
         print("Registered companies:", len(companies))
@@ -446,9 +446,9 @@ def generate_evidence_graph():
             ).append(report)
 
         for report in anomaly_reports:
-            anomaly_by_company[
-                report.get("company_symbol")
-            ] = report
+            symbol = report.get("company_symbol")
+            if symbol and symbol not in anomaly_by_company:
+                anomaly_by_company[symbol] = report
 
         companies_with_evidence = 0
         total_financial_nodes = 0
