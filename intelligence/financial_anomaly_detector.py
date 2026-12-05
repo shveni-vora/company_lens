@@ -766,41 +766,11 @@ def display_report(report):
 # ============================================================
 
 def main():
-    print("\nConnecting to Company Lens database...")
-
-    client, db = connect_to_mongodb()
-
-    try:
-        print("\nLoading validated financial records...")
-
-        financial_data = load_validated_financial_data(db)
-
-        print("\nCalculating financial indicators...")
-
-        indicators = calculate_financial_indicators(
-            financial_data
-        )
-
-        print("\nRunning anomaly detection rules...")
-
-        findings = detect_financial_anomalies(
-            financial_data,
-            indicators,
-        )
-
-        report = build_anomaly_report(
-            financial_data,
-            indicators,
-            findings,
-        )
-
-        display_report(report)
-
-        save_anomaly_report(db, report)
-
-    finally:
-        client.close()
-        print("\nMongoDB connection closed.")
+    """Run generalized anomaly screening for the 57-company cohort."""
+    from intelligence.generalized_financial_anomaly_detector import (
+        generate_project_anomaly_reports,
+    )
+    generate_project_anomaly_reports()
 
 
 if __name__ == "__main__":
