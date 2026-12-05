@@ -686,7 +686,7 @@ def generate_company_intelligence_scorecard(db=None, persist=True):
             ],
         }
 
-        # One current NIFTY 100 scorecard report per analysis version.
+        # One current 57-company scorecard report per analysis version.
         if persist:
             db["intelligence_reports"].replace_one(
                 {
@@ -712,7 +712,7 @@ def generate_company_intelligence_scorecard(db=None, persist=True):
                 "| Overall score:", item["overall_score"],
             )
 
-        print("\nReport saved successfully.")
+        print("\nReport persisted successfully." if persist else "\nRead-only report built successfully.")
         print("Report type:", REPORT_TYPE)
         print("Analysis version:", ANALYSIS_VERSION)
         print("\n========== SCORECARD COMPLETED ==========")
