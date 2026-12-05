@@ -220,8 +220,7 @@ def generate_cross_company_radar():
 )
 
         if not reports:
-            print("No completed Strategic Change Tracker reports found.")
-            return
+            print("No completed Strategic Change Tracker reports found; generating an empty-coverage report for the project cohort.")
 
         print("Registered companies:", registered_companies)
         print("Strategic reports loaded:", len(reports))
