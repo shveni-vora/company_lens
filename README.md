@@ -175,6 +175,15 @@ The final Company Lens submission covers **57 companies**. The original NIFTY 10
 
 The PDF text parser is intentionally conservative: it requires explicit period labels, a detectable consolidated/standalone basis, a recognized unit and an unambiguous two-value metric row. Ambiguous or unsupported rows are skipped rather than guessed. The current generalized extractor is a PDF-text fallback; **structured XBRL ingestion is not yet implemented** and must not be claimed as available. XBRL facts should be added through a separately validated ingestion path when a usable XBRL source is available.
 
+### One-command intelligence refresh
+
+The recommended refresh command is:
+
+- `python -m pipeline.run_project_intelligence` — read-only preview.
+- `python -m pipeline.run_project_intelligence --write` — after MongoDB writes are restored, persist candidates, validate evidence, generate performance and anomaly reports, evaluate stored research quality, then refresh Scorecard, Opportunity Radar and Evidence Graph.
+
+This refresh does not rerun filing discovery, downloads, PDF page extraction or the slow Strategic Change Tracker. Do not use the write mode while the Atlas quota is exhausted.
+
 ### Portfolio intelligence and dashboard
 
 - Strategic Change Tracker retains its evidence-backed, context-matching approach and its documented limitations.
