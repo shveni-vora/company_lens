@@ -537,6 +537,119 @@ def get_cohort_intelligence_coverage(db):
     }
 
 
+
+def get_frontend_data_snapshot(db, symbol=None, limit=100):
+    """Return bounded, read-only operational records for frontend workspaces.
+
+    This intentionally includes pending/rejected records as well as validated
+    records so modules can explain their current data coverage without
+    presenting unvalidated data as confirmed intelligence.
+    """
+    symbols = get_project_symbols(db)
+    company_query = {"company_symbol": {"$in": symbols}}
+    if symbol and symbol in set(symbols):
+        company_query = {"company_symbol": symbol}
+
+    def fetch(collection, projection, cap):
+        return list(collection.find(company_query, projection).limit(cap))
+
+    filings = fetch(
+        db.filings,
+        {
+            "_id": 0, "company_symbol": 1, "filing_title": 1,
+            "filing_type": 1, "financial_year": 1, "quarter_end_date": 1,
+            "document_status": 1, "extraction_status": 1,
+            "page_count": 1, "pages_extracted": 1, "document_url": 1,
+            "discovered_at": 1, "local_path": 1,
+        },
+        min(limit, 100),
+    )
+    financial_records = fetch(
+        db.financial_data,
+        {
+            "_id": 0, "company_symbol": 1, "metric": 1, "metric_value": 1,
+            "unit": 1, "period_label": 1, "consolidation": 1,
+            "validation_status": 1, "page_number": 1,
+            "document_url": 1, "source_excerpt": 1, "created_at": 1,
+        },
+        min(limit, 150),
+    )
+    pages = fetch(
+        db.document_pages,
+        {
+            "_id": 0, "company_symbol": 1, "document_sha256": 1,
+            "document_url": 1, "page_number": 1, "page_text": 1,
+        },
+        min(limit, 30),
+    )
+    evidence = fetch(
+        db.extracted_evidence,
+        {
+            "_id": 0, "company_symbol": 1, "metric": 1, "metric_value": 1,
+            "unit": 1, "period_label": 1, "validation_status": 1,
+            "page_number": 1, "document_sha256": 1, "source_url": 1,
+            "source_excerpt": 1,
+        },
+        min(limit, 150),
+    )
+
+    report_query = {
+        "$or": [
+            company_query,
+            {"scope": PROJECT_SCOPE_ID},
+            {"project_scope.scope_id": PROJECT_SCOPE_ID},
+        ]
+    }
+    reports = list(
+        db.intelligence_reports.find(
+            report_query,
+            {
+                "_id": 0, "company_symbol": 1, "report_type": 1,
+                "analysis_type": 1, "report_status": 1,
+                "analysis_version": 1, "generated_at": 1,
+                "created_at": 1, "overall_status": 1,
+                "scope": 1,
+            },
+        ).limit(min(limit, 100))
+    )
+    task_query = {
+        "$or": [
+            company_query,
+            {"company_symbol": {"$exists": False}},
+            {"company_symbol": None},
+        ]
+    }
+    tasks = list(
+        db.agent_tasks.find(
+            task_query,
+            {
+                "_id": 0, "task_id": 1, "task_type": 1,
+                "company_symbol": 1, "status": 1,
+                "source_module": 1, "created_at": 1,
+                "description": 1, "attempt_count": 1,
+            },
+        ).limit(min(limit, 100))
+    )
+
+    return {
+        "counts": {
+            "filings": safe_count(db.filings, company_query),
+            "financial_records": safe_count(db.financial_data, company_query),
+            "document_pages": safe_count(db.document_pages, company_query),
+            "evidence_records": safe_count(db.extracted_evidence, company_query),
+            "intelligence_reports": safe_count(db.intelligence_reports, report_query),
+            "agent_tasks": safe_count(db.agent_tasks, task_query),
+        },
+        "filings": filings,
+        "financial_records": financial_records,
+        "document_pages": pages,
+        "evidence_records": evidence,
+        "intelligence_reports": reports,
+        "agent_tasks": tasks,
+        "company_symbol": symbol,
+        "cohort_size": len(symbols),
+    }
+
 def get_dashboard_data(db):
     return {
         "counts": get_collection_counts(db),
