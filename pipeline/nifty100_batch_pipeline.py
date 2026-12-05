@@ -69,7 +69,13 @@ def current_financial_year_label(reference_date=None):
 
 
 def create_nse_session():
-    """Create a normal browser-like session for NSE's public website."""
+    """
+    Create a browser-like session without requesting the NSE homepage.
+
+    The public filing JSON endpoints can respond directly, while the NSE
+    homepage may time out or abort TLS connections on some networks. Avoid
+    making homepage availability a prerequisite for filing discovery.
+    """
     session = requests.Session()
     session.headers.update({
         "User-Agent": (
@@ -82,11 +88,6 @@ def create_nse_session():
         "Referer": f"{NSE_BASE_URL}/",
         "X-Requested-With": "XMLHttpRequest",
     })
-    response = session.get(
-        f"{NSE_BASE_URL}/",
-        timeout=REQUEST_TIMEOUT,
-    )
-    response.raise_for_status()
     return session
 
 
