@@ -173,6 +173,8 @@ def get_latest_report(
 
 
 def get_financial_performance_report(db, symbol):
+    if not symbol:
+        return None
     report = get_latest_report(
         db, "financial_performance", symbol,
         identifier_field="analysis_type",
@@ -189,6 +191,8 @@ def get_financial_performance_report(db, symbol):
 
 
 def get_anomaly_report(db, symbol):
+    if not symbol:
+        return None
     report = get_latest_report(
         db, "financial_anomaly_detection", symbol,
         required_status="completed",
