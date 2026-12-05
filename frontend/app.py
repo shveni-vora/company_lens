@@ -793,6 +793,9 @@ def render_financial_intelligence(db, symbol):
         ("Rejected candidates", "rejected_records"),
         ("Extracted pages", "extracted_pages"),
         ("Evidence records", "extracted_evidence"),
+        ("Validated evidence", "validated_evidence"),
+        ("Pending evidence", "pending_evidence"),
+        ("Rejected evidence", "rejected_evidence"),
         ("Stored candidates", "total_candidates"),
     ]
     coverage_cols = st.columns(4)
