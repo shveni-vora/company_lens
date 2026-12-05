@@ -807,8 +807,10 @@ def render_financial_intelligence(db, symbol):
     )
     df = df.dropna(subset=["metric_value"])
 
+    if "period_label" not in df.columns:
+        df["period_label"] = "Period not recorded"
     periods = sorted(
-        df["period_label"].dropna().unique().tolist()
+        df["period_label"].dropna().astype(str).unique().tolist()
     )
 
     col1, col2, col3 = st.columns(3)
@@ -1029,8 +1031,8 @@ def render_anomaly_detection(db, symbol):
                 render_kpi(
                     label,
                     value,
-                    "Latest stored anomaly report",
-                    "amber" if key == "watchlist" else "jade",
+                    "Latest available anomaly analysis",
+                    "amber" if "watchlist" in keys else "jade",
                 )
 
     st.markdown("### Detected signals")
@@ -1505,10 +1507,10 @@ def render_ai_research(db):
                 )
                 st.write(f"**Status:** {session.get('status', '—')}")
                 st.write(f"**Turns:** {session.get('turn_count', 0)}")
-                st.write(
-                    f"**Topics:** "
-                    f"{', '.join(session.get('topics', []))}"
-                )
+                topics = session.get("topics", [])
+                if not isinstance(topics, list):
+                    topics = [str(topics)] if topics else []
+                st.write(f"**Topics:** {', '.join(map(str, topics))}")
                 st.write(
                     f"**Updated:** {format_date(session.get('updated_at'))}"
                 )
