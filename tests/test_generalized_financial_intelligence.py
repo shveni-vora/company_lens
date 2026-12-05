@@ -11,6 +11,7 @@ from pipeline.generalized_financial_extractor import (
     parse_candidate_page,
 )
 from database.project_scope import PROJECT_COMPANY_LIMIT, PROJECT_COMPANY_SYMBOLS
+from database.sector_classification import classify_industry_sector, industry_sector_label
 
 
 class ProjectScopeTests(unittest.TestCase):
@@ -19,6 +20,50 @@ class ProjectScopeTests(unittest.TestCase):
         self.assertEqual(len(PROJECT_COMPANY_SYMBOLS), 57)
         self.assertEqual(len(set(PROJECT_COMPANY_SYMBOLS)), 57)
         self.assertEqual(PROJECT_COMPANY_SYMBOLS[-1], "KOTAKBANK")
+
+
+class SectorClassificationTests(unittest.TestCase):
+    def test_all_industry_labels_in_frozen_cohort_are_classifiable(self):
+        industries = [
+            "Capital Goods", "Power", "Metals & Mining", "Services",
+            "Construction Materials", "Healthcare", "Consumer Durables",
+            "Financial Services", "Automobile and Auto Components",
+            "Telecommunication", "Oil Gas & Consumable Fuels",
+            "Fast Moving Consumer Goods", "Realty", "Consumer Services",
+            "Information Technology",
+        ]
+        for industry in industries:
+            with self.subTest(industry=industry):
+                self.assertIsNotNone(classify_industry_sector(industry))
+
+    def test_expected_broad_sector_mappings(self):
+        expected = {
+            "Capital Goods": "Industrials",
+            "Power": "Energy & Utilities",
+            "Metals & Mining": "Materials",
+            "Services": "Industrials",
+            "Construction Materials": "Materials",
+            "Healthcare": "Healthcare",
+            "Consumer Durables": "Consumer Discretionary",
+            "Financial Services": "Financials",
+            "Automobile and Auto Components": "Automobiles",
+            "Telecommunication": "Communication Services",
+            "Oil Gas & Consumable Fuels": "Energy & Utilities",
+            "Fast Moving Consumer Goods": "Consumer Staples",
+            "Realty": "Real Estate",
+            "Consumer Services": "Consumer Discretionary",
+            "Information Technology": "Information Technology",
+        }
+        for industry, sector in expected.items():
+            with self.subTest(industry=industry):
+                self.assertEqual(classify_industry_sector(industry), sector)
+
+    def test_explicit_sector_is_preserved(self):
+        self.assertEqual(industry_sector_label("Capital Goods", "Custom Sector"), "Custom Sector")
+
+    def test_unmapped_industry_is_not_guessed(self):
+        self.assertIsNone(classify_industry_sector("Unmapped Industry"))
+        self.assertEqual(industry_sector_label("Unmapped Industry", "Unknown"), "Sector not classified")
 
 
 class GeneralizedFinancialExtractorTests(unittest.TestCase):
