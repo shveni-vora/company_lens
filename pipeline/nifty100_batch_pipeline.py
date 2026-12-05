@@ -30,7 +30,7 @@ import requests
 from pymongo import UpdateOne
 
 from database.mongodb import connect_to_mongodb
-from database.project_scope import get_project_companies
+from database.project_scope import PROJECT_COMPANY_LIMIT, get_project_companies
 
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -678,6 +678,12 @@ def run_batch_pipeline(
 
     try:
         companies = load_nifty100_companies(db)
+        if (limit is None or limit >= PROJECT_COMPANY_LIMIT) and len(companies) != PROJECT_COMPANY_LIMIT:
+            raise RuntimeError(
+                f"Full-cohort ingestion requires exactly {PROJECT_COMPANY_LIMIT} registered "
+                f"project companies; found {len(companies)}. Missing registry members must "
+                "be resolved before a 57-company run."
+            )
         if limit:
             companies = companies[:limit]
 
@@ -852,19 +858,32 @@ def run_batch_pipeline(
                     },
                 )
 
-        # Refresh portfolio-level outputs from the now multi-company dataset.
-        from intelligence.company_intelligence_scorecard import (
-            generate_company_intelligence_scorecard,
-        )
-        from intelligence.cross_company_opportunity_radar import (
-            generate_cross_company_radar,
-        )
-        from intelligence.evidence_graph import generate_evidence_graph
+        # A full 57-company run also refreshes the financial candidates,
+        # validation, performance and anomaly layers before rebuilding the
+        # portfolio scorecard, radar and evidence graph. Partial --limit runs
+        # keep their existing portfolio-only refresh behaviour.
+        intelligence_summary = None
+        if len(companies) == PROJECT_COMPANY_LIMIT:
+            from pipeline.run_project_intelligence import run_project_intelligence
 
-        print("\n========== PORTFOLIO INTELLIGENCE REFRESH ==========")
-        generate_company_intelligence_scorecard()
-        generate_cross_company_radar()
-        generate_evidence_graph()
+            print("\n========== FINANCIAL INTELLIGENCE REFRESH ==========")
+            intelligence_summary = run_project_intelligence(
+                write=True,
+                include_strategic=False,
+            )
+        else:
+            from intelligence.company_intelligence_scorecard import (
+                generate_company_intelligence_scorecard,
+            )
+            from intelligence.cross_company_opportunity_radar import (
+                generate_cross_company_radar,
+            )
+            from intelligence.evidence_graph import generate_evidence_graph
+
+            print("\n========== PORTFOLIO INTELLIGENCE REFRESH ==========")
+            generate_company_intelligence_scorecard()
+            generate_cross_company_radar()
+            generate_evidence_graph()
 
         return {
             "companies": len(companies),
@@ -872,6 +891,7 @@ def run_batch_pipeline(
             "downloads": download_results,
             "extractions": extraction_results,
             "strategic": strategic_results,
+            "intelligence": intelligence_summary,
             "mode": "full_pipeline",
         }
 

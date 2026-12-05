@@ -7,8 +7,8 @@ workflow is ordered: PDF candidates -> evidence validation -> performance
 reports -> anomaly reports -> research-quality evaluations -> portfolio
 scorecard/radar/evidence graph.
 
-This script does not rerun filing discovery, downloads, PDF page extraction or
-the slow Strategic Change Tracker.
+This script does not rerun filing discovery, downloads or PDF page extraction.
+The slow Strategic Change Tracker is optional via --include-strategic.
 """
 import argparse
 from collections import Counter
@@ -65,7 +65,7 @@ def evaluate_research_quality(db, symbols):
     return {"evaluated": evaluated, "failed": failed}
 
 
-def run_project_intelligence(write=False):
+def run_project_intelligence(write=False, include_strategic=False):
     client, db = connect_to_mongodb()
     try:
         symbols = get_project_symbols(db)
@@ -91,13 +91,26 @@ def run_project_intelligence(write=False):
         )
 
         if not write:
+            strategic_summary = None
+            if include_strategic:
+                from intelligence.strategic_change_tracker import run_strategic_change_tracker
+                strategic_summary = run_strategic_change_tracker(
+                    db=db,
+                    persist=False,
+                )
             print("\nREAD-ONLY PREVIEW COMPLETE.")
             print("No database records were modified.")
+            if include_strategic:
+                print("Strategic tracker summary:", {
+                    key: value for key, value in strategic_summary.items()
+                    if key != "company_results"
+                })
             print("Re-run with --write only after MongoDB writes are restored.")
             return {
                 "companies": len(symbols),
                 "candidates": len(candidates),
                 "page_outcomes": dict(page_status),
+                "strategic_summary": strategic_summary,
                 "written": False,
             }
 
@@ -133,10 +146,24 @@ def run_project_intelligence(write=False):
             )
 
         quality_summary = evaluate_research_quality(db, symbols)
+
+        strategic_summary = None
+        if include_strategic:
+            from intelligence.strategic_change_tracker import run_strategic_change_tracker
+            strategic_summary = run_strategic_change_tracker(
+                db=db,
+                persist=write,
+            )
+
         print("\nFinancial validation totals:", dict(validation_totals))
         print("Performance reports generated:", performance_generated)
         print("Anomaly reports generated:", anomaly_generated)
         print("Research quality evaluation:", quality_summary)
+        if strategic_summary is not None:
+            print("Strategic tracker summary:", {
+                key: value for key, value in strategic_summary.items()
+                if key != "company_results"
+            })
     finally:
         client.close()
 
@@ -154,6 +181,17 @@ def run_project_intelligence(write=False):
     generate_cross_company_radar()
     generate_evidence_graph()
     print("\n57-company intelligence refresh completed.")
+    return {
+        "companies": len(symbols),
+        "financial_candidates": len(candidates),
+        "page_outcomes": dict(page_status),
+        "validation": dict(validation_totals),
+        "performance_reports_generated": performance_generated,
+        "anomaly_reports_generated": anomaly_generated,
+        "research_quality": quality_summary,
+        "strategic_summary": strategic_summary,
+        "written": True,
+    }
 
 
 def main():
@@ -165,8 +203,16 @@ def main():
         action="store_true",
         help="Persist pending candidates, validation, company and portfolio reports.",
     )
+    parser.add_argument(
+        "--include-strategic",
+        action="store_true",
+        help="Also run the slower Strategic Change Tracker across the 57-company cohort.",
+    )
     args = parser.parse_args()
-    run_project_intelligence(write=args.write)
+    run_project_intelligence(
+        write=args.write,
+        include_strategic=args.include_strategic,
+    )
 
 
 if __name__ == "__main__":

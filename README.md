@@ -182,7 +182,7 @@ The recommended refresh command is:
 - `python -m pipeline.run_project_intelligence` — read-only preview.
 - `python -m pipeline.run_project_intelligence --write` — after MongoDB writes are restored, persist candidates, validate evidence, generate performance and anomaly reports, evaluate stored research quality, then refresh Scorecard, Opportunity Radar and Evidence Graph.
 
-This refresh does not rerun filing discovery, downloads, PDF page extraction or the slow Strategic Change Tracker. Do not use the write mode while the Atlas quota is exhausted.
+This refresh does not rerun filing discovery, downloads or PDF page extraction. The slow Strategic Change Tracker can be included explicitly with `--include-strategic`; without that flag it is not rerun. Use `--include-strategic` without `--write` for a read-only cohort preview. Do not use write mode while the Atlas quota is exhausted.
 
 ### Portfolio intelligence and dashboard
 

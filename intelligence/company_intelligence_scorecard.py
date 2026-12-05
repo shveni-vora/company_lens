@@ -143,13 +143,19 @@ def calculate_strategic_score(strategic_reports):
         }
 
     # Use the latest accepted comparison, not historical experimental runs.
-    latest = max(
-        strategic_reports,
-        key=lambda report: (
-            str(report.get("current_period", "")),
-            report.get("created_at") or datetime.min
+    def report_order(report):
+        created_at = report.get("created_at")
+        # MongoDB may return timezone-aware datetimes while older records
+        # or test fixtures may contain naive values. ISO strings provide a
+        # stable, comparable tie-breaker without mixing datetime types.
+        created_text = (
+            created_at.isoformat()
+            if isinstance(created_at, datetime)
+            else str(created_at or "")
         )
-    )
+        return (str(report.get("current_period", "")), created_text)
+
+    latest = max(strategic_reports, key=report_order)
 
     findings = latest.get("findings", [])
     category_results = []
@@ -513,8 +519,14 @@ def build_company_scorecard(
     }
 
 
-def generate_company_intelligence_scorecard():
-    client, db = connect_to_mongodb()
+def generate_company_intelligence_scorecard(db=None, persist=True):
+    """Build all 57 cohort rows, optionally persisting the report.
+
+    Passing a database handle with persist=False is safe for dashboard reads.
+    """
+    client = None
+    if db is None:
+        client, db = connect_to_mongodb()
 
     try:
         print("\n========== COMPANY INTELLIGENCE SCORECARD ==========")
@@ -674,16 +686,17 @@ def generate_company_intelligence_scorecard():
             ],
         }
 
-        # One current NIFTY 100 scorecard report per analysis version.
-        db["intelligence_reports"].replace_one(
-            {
-                "report_type": REPORT_TYPE,
-                "analysis_version": ANALYSIS_VERSION,
-                "scope": PROJECT_SCOPE_ID,
-            },
-            report,
-            upsert=True,
-        )
+        # One current 57-company scorecard report per analysis version.
+        if persist:
+            db["intelligence_reports"].replace_one(
+                {
+                    "report_type": REPORT_TYPE,
+                    "analysis_version": ANALYSIS_VERSION,
+                    "scope": PROJECT_SCOPE_ID,
+                },
+                report,
+                upsert=True,
+            )
 
         print("\nSCORECARD SUMMARY")
         print("Scored companies:", len(scored))
@@ -699,13 +712,15 @@ def generate_company_intelligence_scorecard():
                 "| Overall score:", item["overall_score"],
             )
 
-        print("\nReport saved successfully.")
+        print("\nReport persisted successfully." if persist else "\nRead-only report built successfully.")
         print("Report type:", REPORT_TYPE)
         print("Analysis version:", ANALYSIS_VERSION)
         print("\n========== SCORECARD COMPLETED ==========")
+        return report
 
     finally:
-        client.close()
+        if client is not None:
+            client.close()
 
 
 if __name__ == "__main__":
