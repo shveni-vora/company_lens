@@ -26,7 +26,8 @@ def _evidence(report, metrics):
         {
             "source_url": source.get("source_url"),
             "document_sha256": source.get("document_sha256"),
-            "pdf_page_index": source.get("pdf_page_index"),
+            "pdf_page_number": source.get("pdf_page_number", source.get("pdf_page_index")),
+            "page_number_convention": source.get("page_number_convention"),
             "printed_page_number": source.get("printed_page_number"),
             "period": source.get("period"),
             "source_excerpt": source.get("source_excerpt"),
