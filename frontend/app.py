@@ -1451,20 +1451,34 @@ def render_ai_research(db):
                     f"{record.get('evidence_count', '—')}"
                 )
                 quality = record.get("quality_evaluation")
+                quality_preview = False
+                if not isinstance(quality, dict):
+                    try:
+                        from intelligence.research_quality_evaluator import evaluate_research_record
+                        quality = evaluate_research_record(record)
+                        quality_preview = True
+                    except Exception as error:
+                        st.caption(
+                            "Research quality preview unavailable: "
+                            f"{type(error).__name__}"
+                        )
+
                 if isinstance(quality, dict):
                     st.markdown("**Research quality evaluation**")
+                    st.caption(
+                        "Read-only preview · not saved to MongoDB"
+                        if quality_preview else "Persisted evaluation"
+                    )
                     qcol1, qcol2, qcol3 = st.columns(3)
                     qcol1.metric("Evidence quality score", display_scalar(quality.get("quality_score")))
                     qcol2.metric("Quality status", pretty_label(quality.get("quality_status", "not recorded")))
-                    qcol3.metric("Issues identified", quality.get("issue_count", 0))
+                    qcol3.metric("Issues identified", quality.get("issue_count", len(quality.get("issues", []))))
                     with st.expander("Quality dimensions and critical flags"):
                         display_structured_data({
                             "dimensions": quality.get("dimensions", {}),
                             "critical_flags": quality.get("critical_flags", []),
                             "limitations": quality.get("limitations", []),
                         })
-                else:
-                    st.caption("Research quality evaluation has not been stored for this record.")
                 st.write(
                     f"**Created:** {format_date(record.get('created_at'))}"
                 )
