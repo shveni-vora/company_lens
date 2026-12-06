@@ -353,7 +353,7 @@ def get_scorecard_report(db):
         required_status="completed",
         analysis_version="1.2.0",
     )
-    expected = len(get_project_symbols(db)
+    expected = len(get_project_symbols(db))
     if report is not None and len(report.get("scorecards", [])) == expected:
         return report
 
