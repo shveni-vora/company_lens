@@ -18,6 +18,22 @@ PROCESSED_DIR = (
 )
 
 
+def validate_persisted_page_numbers(page_numbers, expected_page_count):
+    """Require a complete, contiguous 1-based persisted page archive."""
+    actual = sorted(
+        int(number)
+        for number in page_numbers
+        if number is not None
+    )
+    expected = list(range(1, int(expected_page_count) + 1))
+    if actual != expected:
+        raise RuntimeError(
+            "Persisted PDF page archive is incomplete or non-contiguous: "
+            f"expected {len(expected)} pages, found {len(actual)}."
+        )
+    return len(actual)
+
+
 def extract_pdf_pages(pdf_path):
     """Extract text from every page of a PDF."""
 
@@ -95,6 +111,18 @@ def save_extracted_pages(db, filing, pages, page_count):
             ordered=False
         )
 
+    persisted_page_numbers = db.document_pages.distinct(
+        "page_number",
+        {
+            "company_symbol": COMPANY_SYMBOL,
+            "document_sha256": document_hash,
+        },
+    )
+    persisted_page_count = validate_persisted_page_numbers(
+        persisted_page_numbers,
+        page_count,
+    )
+
     text_pages = sum(
         1 for page in pages if page["has_text"]
     )
@@ -121,6 +149,7 @@ def save_extracted_pages(db, filing, pages, page_count):
 
     return {
         "page_count": page_count,
+        "persisted_page_count": persisted_page_count,
         "text_page_count": text_pages,
         "empty_page_count": empty_pages,
         "text_file_path": str(text_file.resolve()),
@@ -189,10 +218,30 @@ def run_extraction_pipeline():
                 failed += 1
                 continue
 
+            stored_page_numbers = db.document_pages.distinct(
+                "page_number",
+                {
+                    "company_symbol": COMPANY_SYMBOL,
+                    "document_sha256": document_hash,
+                },
+            )
+            stored_page_count = len(stored_page_numbers)
+            expected_page_count = filing.get("page_count")
+            stored_archive_valid = False
+            if expected_page_count is not None and stored_page_count > 0:
+                try:
+                    validate_persisted_page_numbers(
+                        stored_page_numbers,
+                        expected_page_count,
+                    )
+                    stored_archive_valid = True
+                except RuntimeError:
+                    stored_archive_valid = False
+
             if (
                 filing.get("extraction_sha256") == document_hash
-                and filing.get("extraction_status")
-                in ("completed", "needs_ocr")
+                and filing.get("extraction_status") in ("completed", "needs_ocr")
+                and stored_archive_valid
             ):
                 print(f"SKIPPED: {filing['filing_title']}")
                 skipped += 1

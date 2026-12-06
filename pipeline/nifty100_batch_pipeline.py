@@ -30,7 +30,7 @@ import requests
 from pymongo import UpdateOne
 
 from database.mongodb import connect_to_mongodb
-from database.project_scope import get_project_companies
+from database.project_scope import PROJECT_COMPANY_LIMIT, get_project_companies
 
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -622,29 +622,75 @@ def run_company_extraction(symbol):
 
 
 def run_company_strategic_analysis(symbol):
-    """Run the existing v1.3 tracker when two annual reports are extracted."""
+    """Run the v1.4 tracker for exactly one cohort company."""
     from intelligence import strategic_change_tracker as tracker
 
-    old_symbol = tracker.COMPANY_SYMBOL
+    outcome = tracker.run_strategic_change_tracker(
+        company_symbol=symbol,
+        persist=True,
+    )
+    return outcome.get("company_results", [{}])[0].get(
+        "status",
+        "failed",
+    ) if outcome.get("company_results") else (
+        "completed"
+        if outcome.get("companies_completed", 0) > 0
+        else "insufficient_data"
+    )
+
+
+def is_complete_page_archive(page_numbers, expected_page_count):
+    """Return True only for a complete, contiguous 1-based page archive."""
+    if not isinstance(expected_page_count, int) or expected_page_count <= 0:
+        return False
     try:
-        tracker.COMPANY_SYMBOL = symbol
-        tracker.run_strategic_change_tracker()
-        return "completed"
-    finally:
-        tracker.COMPANY_SYMBOL = old_symbol
+        actual = sorted(int(number) for number in page_numbers if number is not None)
+    except (TypeError, ValueError):
+        return False
+    return actual == list(range(1, expected_page_count + 1))
 
 
 def count_company_pipeline_records(db, symbol):
-    filings = db.filings.find({"company_symbol": symbol})
     total = db.filings.count_documents({"company_symbol": symbol})
     downloaded = db.filings.count_documents({
         "company_symbol": symbol,
         "document_status": "downloaded",
+        "local_path": {"$type": "string", "$ne": ""},
+        "sha256": {"$type": "string", "$ne": ""},
     })
-    extracted = db.filings.count_documents({
-        "company_symbol": symbol,
-        "extraction_status": "completed",
-    })
+
+    # Count a document as extracted only when its persisted page archive
+    # is complete, contiguous and matches the filing's recorded page count.
+    extracted_hashes = set()
+    page_cache = {}
+    downloaded_filings = list(db.filings.find(
+        {
+            "company_symbol": symbol,
+            "document_status": "downloaded",
+        },
+        {
+            "_id": 0,
+            "sha256": 1,
+            "page_count": 1,
+        },
+    ))
+    for filing in downloaded_filings:
+        document_hash = filing.get("sha256")
+        expected_pages = filing.get("page_count")
+        if not document_hash or not isinstance(expected_pages, int) or expected_pages <= 0:
+            continue
+        if document_hash not in page_cache:
+            page_cache[document_hash] = db.document_pages.distinct(
+                "page_number",
+                {
+                    "company_symbol": symbol,
+                    "document_sha256": document_hash,
+                },
+            )
+        if is_complete_page_archive(page_cache[document_hash], expected_pages):
+            extracted_hashes.add(document_hash)
+    extracted = len(extracted_hashes)
+
     failed_downloads = db.filings.count_documents({
         "company_symbol": symbol,
         "document_status": "download_failed",
@@ -653,11 +699,22 @@ def count_company_pipeline_records(db, symbol):
         "company_symbol": symbol,
         "extraction_status": "failed",
     })
-    annual_reports_extracted = db.filings.count_documents({
-        "company_symbol": symbol,
-        "filing_type": "annual_report",
-        "extraction_status": "completed",
-    })
+
+    annual_hashes = {
+        filing.get("sha256")
+        for filing in db.filings.find(
+            {
+                "company_symbol": symbol,
+                "filing_type": "annual_report",
+                "extraction_status": "completed",
+                "sha256": {"$type": "string", "$ne": ""},
+            },
+            {"_id": 0, "sha256": 1},
+        )
+        if filing.get("sha256")
+    }
+    annual_reports_extracted = len(annual_hashes.intersection(extracted_hashes))
+
     return {
         "registered_filings": total,
         "downloaded_filings": downloaded,
@@ -666,6 +723,47 @@ def count_company_pipeline_records(db, symbol):
         "failed_extractions": failed_extractions,
         "annual_reports_extracted": annual_reports_extracted,
     }
+
+
+def classify_company_download_status(summary):
+    """Classify the company download stage from verified document outcomes.
+
+    A zero-target run is never reported as completed. A skipped document is
+    counted as successful only because the downloader verifies the existing
+    PDF signature, file size and SHA-256 before returning that outcome.
+    """
+    target = int(summary.get("target_documents", 0) or 0)
+    downloaded = int(summary.get("downloaded", 0) or 0)
+    skipped = int(summary.get("skipped", 0) or 0)
+    failed = int(summary.get("failed", 0) or 0)
+    successful = downloaded + skipped
+
+    if target <= 0:
+        return "no_target_documents"
+    if successful == target and failed == 0:
+        return "completed"
+    if successful > 0:
+        return "partial"
+    return "failed"
+
+
+def classify_company_extraction_status(summary):
+    """Classify extraction only when every downloaded filing has persisted pages.
+
+    A company with no downloaded PDFs is not complete. Partial page coverage
+    remains partial even when the extractor did not raise an exception.
+    """
+    downloaded = int(summary.get("downloaded_filings", 0) or 0)
+    extracted = int(summary.get("extracted_filings", 0) or 0)
+    failed = int(summary.get("failed_extractions", 0) or 0)
+
+    if downloaded <= 0:
+        return "no_downloaded_documents"
+    if extracted == downloaded and failed == 0:
+        return "completed"
+    if extracted > 0:
+        return "partial"
+    return "failed"
 
 
 def run_batch_pipeline(
@@ -678,6 +776,12 @@ def run_batch_pipeline(
 
     try:
         companies = load_nifty100_companies(db)
+        if (limit is None or limit >= PROJECT_COMPANY_LIMIT) and len(companies) != PROJECT_COMPANY_LIMIT:
+            raise RuntimeError(
+                f"Full-cohort ingestion requires exactly {PROJECT_COMPANY_LIMIT} registered "
+                f"project companies; found {len(companies)}. Missing registry members must "
+                "be resolved before a 57-company run."
+            )
         if limit:
             companies = companies[:limit]
 
@@ -749,10 +853,8 @@ def run_batch_pipeline(
 
             try:
                 download_summary = run_company_download(symbol)
-                download_status = (
-                    "completed"
-                    if download_summary.get("failed", 0) == 0
-                    else "partial"
+                download_status = classify_company_download_status(
+                    download_summary
                 )
                 download_results.append({
                     "company_symbol": symbol,
@@ -787,10 +889,8 @@ def run_batch_pipeline(
             try:
                 run_company_extraction(symbol)
                 counts = count_company_pipeline_records(db, symbol)
-                extraction_status = (
-                    "completed"
-                    if counts["failed_extractions"] == 0
-                    else "partial"
+                extraction_status = classify_company_extraction_status(
+                    counts
                 )
                 extraction_results.append({
                     "company_symbol": symbol,
@@ -852,19 +952,32 @@ def run_batch_pipeline(
                     },
                 )
 
-        # Refresh portfolio-level outputs from the now multi-company dataset.
-        from intelligence.company_intelligence_scorecard import (
-            generate_company_intelligence_scorecard,
-        )
-        from intelligence.cross_company_opportunity_radar import (
-            generate_cross_company_radar,
-        )
-        from intelligence.evidence_graph import generate_evidence_graph
+        # A full 57-company run also refreshes the financial candidates,
+        # validation, performance and anomaly layers before rebuilding the
+        # portfolio scorecard, radar and evidence graph. Partial --limit runs
+        # keep their existing portfolio-only refresh behaviour.
+        intelligence_summary = None
+        if len(companies) == PROJECT_COMPANY_LIMIT:
+            from pipeline.run_project_intelligence import run_project_intelligence
 
-        print("\n========== PORTFOLIO INTELLIGENCE REFRESH ==========")
-        generate_company_intelligence_scorecard()
-        generate_cross_company_radar()
-        generate_evidence_graph()
+            print("\n========== FINANCIAL INTELLIGENCE REFRESH ==========")
+            intelligence_summary = run_project_intelligence(
+                write=True,
+                include_strategic=False,
+            )
+        else:
+            from intelligence.company_intelligence_scorecard import (
+                generate_company_intelligence_scorecard,
+            )
+            from intelligence.cross_company_opportunity_radar import (
+                generate_cross_company_radar,
+            )
+            from intelligence.evidence_graph import generate_evidence_graph
+
+            print("\n========== PORTFOLIO INTELLIGENCE REFRESH ==========")
+            generate_company_intelligence_scorecard()
+            generate_cross_company_radar()
+            generate_evidence_graph()
 
         return {
             "companies": len(companies),
@@ -872,6 +985,7 @@ def run_batch_pipeline(
             "downloads": download_results,
             "extractions": extraction_results,
             "strategic": strategic_results,
+            "intelligence": intelligence_summary,
             "mode": "full_pipeline",
         }
 

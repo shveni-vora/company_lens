@@ -18,7 +18,6 @@ import argparse
 import re
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
-from itertools import groupby
 
 from database.mongodb import connect_to_mongodb
 from database.project_scope import get_project_symbols
@@ -252,6 +251,10 @@ def build_candidates(db, symbols):
         "page_text": {"$type": "string"},
         "document_sha256": {"$type": "string"},
     }
+
+    # Stream unsorted pages in bounded batches. The former server-side sort
+    # was unnecessary because duplicate resolution happens below in Python,
+    # and could exceed MongoDB Atlas' 32 MB in-memory sort cap.
     cursor = db.document_pages.find(
         query,
         {
@@ -262,16 +265,12 @@ def build_candidates(db, symbols):
             "page_number": 1,
             "page_text": 1,
         },
-    ).sort([("company_symbol", 1), ("document_sha256", 1), ("page_number", 1)])
+    ).batch_size(500)
 
-    for _, page_group in groupby(
-        cursor,
-        key=lambda item: (item.get("company_symbol"), item.get("document_sha256")),
-    ):
-        for page in page_group:
-            page_candidates, status = parse_candidate_page(page)
-            page_status[status] += 1
-            candidates.extend(page_candidates)
+    for page in cursor:
+        page_candidates, status = parse_candidate_page(page)
+        page_status[status] += 1
+        candidates.extend(page_candidates)
 
     duplicate_groups = defaultdict(list)
     for item in candidates:
@@ -293,7 +292,6 @@ def build_candidates(db, symbols):
                 item["duplicate_candidate"] = True
 
     return candidates, page_status
-
 
 def persist_candidates(db, candidates):
     """Persist pending candidates without downgrading verified or superseded records."""

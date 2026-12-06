@@ -40,7 +40,7 @@ It combines financial statement analysis, strategic change detection, evidence m
 - Management outlook and recurring-theme analysis.
 
 ### 5. Evidence Intelligence
-- Evidence graph with company, financial, strategic and source-document relationships.
+- Evidence graph with all 57 cohort companies, source-document coverage, extracted-page archives, and page-linked financial and strategic evidence.
 - Source traceability.
 - Research quality evaluation.
 - Evidence-backed research retrieval.
@@ -182,7 +182,7 @@ The recommended refresh command is:
 - `python -m pipeline.run_project_intelligence` — read-only preview.
 - `python -m pipeline.run_project_intelligence --write` — after MongoDB writes are restored, persist candidates, validate evidence, generate performance and anomaly reports, evaluate stored research quality, then refresh Scorecard, Opportunity Radar and Evidence Graph.
 
-This refresh does not rerun filing discovery, downloads, PDF page extraction or the slow Strategic Change Tracker. Do not use the write mode while the Atlas quota is exhausted.
+This refresh does not rerun filing discovery, downloads or PDF page extraction. The slow Strategic Change Tracker can be included explicitly with `--include-strategic`; without that flag it is not rerun. Use `--include-strategic` without `--write` for a read-only cohort preview. Do not use write mode while the Atlas quota is exhausted.
 
 ### Portfolio intelligence and dashboard
 
@@ -192,7 +192,7 @@ This refresh does not rerun filing discovery, downloads, PDF page extraction or 
 - Opportunity priority scores are heuristic prioritisation indicators, not probabilities.
 - Financial anomaly findings are screening signals, not proof of misconduct.
 - The dashboard remains Streamlit-based and is intended for local execution.
-- The AI Research Engine is on hold for this completion phase. The existing research workspace remains available for viewing persisted records; live paid-API research is not enabled.
+- AI Research uses evidence-first retrieval and the existing offline mock orchestration. Paid live-API research is not enabled. Generated answers remain visible in the current Streamlit session if MongoDB cannot save the research record; session persistence still requires database write access.
 
 ### Data and operational limitations
 
@@ -223,6 +223,7 @@ Do not run the batch command while the MongoDB write quota remains exhausted.
 ## Project Documentation
 
 - [Intelligence Module Guide](docs/INTELLIGENCE_MODULE_GUIDE.md)
+- [Deployment Guide](docs/DEPLOYMENT_GUIDE.md)
 - Read-only final acceptance audit: `python -m intelligence.final_project_audit`
 
 ## Important Disclaimer

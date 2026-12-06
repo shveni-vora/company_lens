@@ -5,7 +5,7 @@ from database.mongodb import connect_to_mongodb
 from database.project_scope import PROJECT_SCOPE_ID, get_project_companies
 
 
-ANALYSIS_VERSION = "1.1.0"
+ANALYSIS_VERSION = "1.2.0"
 REPORT_TYPE = "company_intelligence_scorecard"
 
 WEIGHTS = {
@@ -143,13 +143,19 @@ def calculate_strategic_score(strategic_reports):
         }
 
     # Use the latest accepted comparison, not historical experimental runs.
-    latest = max(
-        strategic_reports,
-        key=lambda report: (
-            str(report.get("current_period", "")),
-            report.get("created_at") or datetime.min
+    def report_order(report):
+        created_at = report.get("created_at")
+        # MongoDB may return timezone-aware datetimes while older records
+        # or test fixtures may contain naive values. ISO strings provide a
+        # stable, comparable tie-breaker without mixing datetime types.
+        created_text = (
+            created_at.isoformat()
+            if isinstance(created_at, datetime)
+            else str(created_at or "")
         )
-    )
+        return (str(report.get("current_period", "")), created_text)
+
+    latest = max(strategic_reports, key=report_order)
 
     findings = latest.get("findings", [])
     category_results = []
@@ -405,21 +411,6 @@ def build_company_scorecard(
 ):
     symbol = company.get("symbol")
 
-    if not financial_records:
-        return {
-            "company_symbol": symbol,
-            "company_name": company.get("company_name")
-            or company.get("name"),
-            "status": "insufficient_data",
-            "overall_score": None,
-            "components": {},
-            "limitations": [
-                "No validated financial records are available.",
-                "The company has not yet completed the required "
-                "intelligence-processing pipeline.",
-            ],
-        }
-
     financial_score, financial_details = calculate_financial_score(
         performance_report,
         financial_records
@@ -483,7 +474,11 @@ def build_company_scorecard(
         status = "scored"
     else:
         overall_score = None
-        status = "partial_data"
+        status = (
+            "partial_data"
+            if available_components
+            else "insufficient_data"
+        )
 
     return {
         "company_symbol": symbol,
@@ -513,8 +508,14 @@ def build_company_scorecard(
     }
 
 
-def generate_company_intelligence_scorecard():
-    client, db = connect_to_mongodb()
+def generate_company_intelligence_scorecard(db=None, persist=True):
+    """Build all 57 cohort rows, optionally persisting the report.
+
+    Passing a database handle with persist=False is safe for dashboard reads.
+    """
+    client = None
+    if db is None:
+        client, db = connect_to_mongodb()
 
     try:
         print("\n========== COMPANY INTELLIGENCE SCORECARD ==========")
@@ -538,6 +539,9 @@ def generate_company_intelligence_scorecard():
         performance_reports = list(
             db["intelligence_reports"].find({
                 "analysis_type": "financial_performance",
+                "analysis_version": "2.0.0",
+                "scope": PROJECT_SCOPE_ID,
+                "report_status": "generated",
                 "company_symbol": {"$in": project_symbols},
             }).sort("generated_at", -1)
         )
@@ -545,6 +549,9 @@ def generate_company_intelligence_scorecard():
         anomaly_reports = list(
             db["intelligence_reports"].find({
                 "report_type": "financial_anomaly_detection",
+                "analysis_version": "2.0.0",
+                "scope": PROJECT_SCOPE_ID,
+                "report_status": "completed",
                 "company_symbol": {"$in": project_symbols},
             }).sort("generated_at", -1)
         )
@@ -553,7 +560,8 @@ def generate_company_intelligence_scorecard():
             db["intelligence_reports"].find({
                 "report_type": "strategic_change_tracker",
                 "report_status": "completed",
-                "analysis_version": "1.3.0",
+                "analysis_version": "1.4.0",
+                "scope": PROJECT_SCOPE_ID,
                 "company_symbol": {"$in": project_symbols},
             })
         )
@@ -674,16 +682,17 @@ def generate_company_intelligence_scorecard():
             ],
         }
 
-        # One current NIFTY 100 scorecard report per analysis version.
-        db["intelligence_reports"].replace_one(
-            {
-                "report_type": REPORT_TYPE,
-                "analysis_version": ANALYSIS_VERSION,
-                "scope": PROJECT_SCOPE_ID,
-            },
-            report,
-            upsert=True,
-        )
+        # One current 57-company scorecard report per analysis version.
+        if persist:
+            db["intelligence_reports"].replace_one(
+                {
+                    "report_type": REPORT_TYPE,
+                    "analysis_version": ANALYSIS_VERSION,
+                    "scope": PROJECT_SCOPE_ID,
+                },
+                report,
+                upsert=True,
+            )
 
         print("\nSCORECARD SUMMARY")
         print("Scored companies:", len(scored))
@@ -699,13 +708,15 @@ def generate_company_intelligence_scorecard():
                 "| Overall score:", item["overall_score"],
             )
 
-        print("\nReport saved successfully.")
+        print("\nReport persisted successfully." if persist else "\nRead-only report built successfully.")
         print("Report type:", REPORT_TYPE)
         print("Analysis version:", ANALYSIS_VERSION)
         print("\n========== SCORECARD COMPLETED ==========")
+        return report
 
     finally:
-        client.close()
+        if client is not None:
+            client.close()
 
 
 if __name__ == "__main__":

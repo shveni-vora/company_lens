@@ -689,6 +689,14 @@ def persist_research_record(db, research_record):
     return result.inserted_id
 
 
+def persist_research_record_safely(db, research_record):
+    """Return persistence outcome without discarding an already-built answer."""
+    try:
+        return persist_research_record(db, research_record), None
+    except Exception as error:
+        return None, f"{type(error).__name__}: {error}"
+
+
 # ============================================================
 # 12. SESSION CONTEXT RESOLUTION
 # ============================================================
@@ -730,9 +738,20 @@ def resolve_research_company(
             "company_symbol": None,
         }
 
-    memory_resolution = resolve_company_context(
-        session_id=session_id
-    )
+    try:
+        memory_resolution = resolve_company_context(
+            session_id=session_id
+        )
+    except Exception as error:
+        # Session storage is optional context. A missing or temporarily
+        # unwritable session must not prevent an explicitly company-scoped
+        # research request from being answered.
+        return None, {
+            "resolved": False,
+            "resolution_source": "session_unavailable",
+            "company_symbol": None,
+            "session_error": f"{type(error).__name__}: {error}",
+        }
 
     if not memory_resolution.get("resolved"):
         return None, memory_resolution
@@ -863,56 +882,65 @@ def run_research(question, session_id=None):
         # ----------------------------------------------------
 
         session_context = None
+        session_memory_error = None
 
         if session_id:
-
-            session_context = get_session_context(
-                session_id=session_id
-            )
-
-            if not company:
-                # Preserve the unresolved question in session
-                # history without inventing a company.
-                add_user_question(
-                    session_id=session_id,
-                    question=question,
-                    topics=(
-                        topics.get("metrics", [])
-                        + topics.get("strategic_categories", [])
-                    ),
+            try:
+                session_context = get_session_context(
+                    session_id=session_id
+                )
+            except Exception as error:
+                session_memory_error = (
+                    f"{type(error).__name__}: {error}"
                 )
 
-            else:
-                # Only update the company context when the
-                # current question explicitly names a company.
-                explicitly_named = identify_company(
-                    question,
-                    companies
-                )
+            try:
+                if not company:
+                    # Preserve the unresolved question when session storage
+                    # is available, without inventing a company.
+                    add_user_question(
+                        session_id=session_id,
+                        question=question,
+                        topics=(
+                            topics.get("metrics", [])
+                            + topics.get("strategic_categories", [])
+                        ),
+                    )
+                else:
+                    # Only update company context when the current question
+                    # explicitly names a company.
+                    explicitly_named = identify_company(
+                        question,
+                        companies
+                    )
 
-                add_user_question(
-                    session_id=session_id,
-                    question=question,
-                    company_symbol=(
-                        explicitly_named.get("symbol")
-                        if explicitly_named
-                        else None
-                    ),
-                    company_name=(
-                        explicitly_named.get("company_name")
-                        or explicitly_named.get("name")
-                        if explicitly_named
-                        else None
-                    ),
-                    topics=(
-                        topics.get("metrics", [])
-                        + topics.get("strategic_categories", [])
-                        + (
-                            ["anomalies"]
-                            if topics.get("anomalies")
-                            else []
-                        )
-                    ),
+                    add_user_question(
+                        session_id=session_id,
+                        question=question,
+                        company_symbol=(
+                            explicitly_named.get("symbol")
+                            if explicitly_named
+                            else None
+                        ),
+                        company_name=(
+                            explicitly_named.get("company_name")
+                            or explicitly_named.get("name")
+                            if explicitly_named
+                            else None
+                        ),
+                        topics=(
+                            topics.get("metrics", [])
+                            + topics.get("strategic_categories", [])
+                            + (
+                                ["anomalies"]
+                                if topics.get("anomalies")
+                                else []
+                            )
+                        ),
+                    )
+            except Exception as error:
+                session_memory_error = session_memory_error or (
+                    f"{type(error).__name__}: {error}"
                 )
 
         # ----------------------------------------------------
@@ -952,25 +980,41 @@ def run_research(question, session_id=None):
                 "created_at": datetime.now(timezone.utc),
             }
 
-            record_id = persist_research_record(
-                db,
-                research_record
-            )
+            record_id = None
+            persistence_error = None
+            try:
+                record_id = persist_research_record(db, research_record)
+            except Exception as error:
+                persistence_error = f"{type(error).__name__}: {error}"
+                print("\nResearch answer was generated but could not be saved:", persistence_error)
 
-            if session_id:
-                link_research_to_session(
-                    session_id,
-                    research_record,
-                    record_id,
-                )
+            if session_id and record_id is not None:
+                try:
+                    link_research_to_session(
+                        session_id,
+                        research_record,
+                        record_id,
+                    )
+                except Exception as error:
+                    persistence_error = persistence_error or (
+                        f"Session link failed: {type(error).__name__}: {error}"
+                    )
 
             print("\n" + answer)
-            print("\nResearch record ID:", record_id)
+            if record_id is not None:
+                print("\nResearch record ID:", record_id)
+            else:
+                print("\nResearch persistence: NOT SAVED")
 
             if session_id:
                 print("Session ID:", session_id)
 
-            return
+            return {
+                **research_record,
+                "record_id": str(record_id) if record_id is not None else None,
+                "persistence_status": "saved" if record_id is not None else "not_saved",
+                "persistence_error": persistence_error,
+            }
 
         symbol = company.get("symbol")
 
@@ -1129,6 +1173,7 @@ def run_research(question, session_id=None):
                 if session_context
                 else None
             ),
+            "session_memory_error": session_memory_error,
             "status": status,
             "created_at": datetime.now(timezone.utc),
         }
@@ -1137,21 +1182,27 @@ def run_research(question, session_id=None):
         # Save research result
         # ----------------------------------------------------
 
-        record_id = persist_research_record(
-            db,
-            research_record
+        record_id, persistence_error = persist_research_record_safely(
+            db, research_record
         )
-
-        # ----------------------------------------------------
-        # Link the saved research result to session memory
-        # ----------------------------------------------------
-
-        if session_id:
-            link_research_to_session(
-                session_id=session_id,
-                research_record=research_record,
-                research_record_id=record_id,
+        if persistence_error:
+            print(
+                "\nResearch answer was generated but could not be saved: "
+                + persistence_error
             )
+
+        # Session linking is best-effort and must not hide a generated answer.
+        if session_id and record_id is not None:
+            try:
+                link_research_to_session(
+                    session_id=session_id,
+                    research_record=research_record,
+                    research_record_id=record_id,
+                )
+            except Exception as error:
+                persistence_error = persistence_error or (
+                    f"Session link failed: {type(error).__name__}: {error}"
+                )
 
         # ----------------------------------------------------
         # Display results
@@ -1198,13 +1249,26 @@ def run_research(question, session_id=None):
             print("\nOffline orchestration diagnostic:")
             print(ai_orchestration["output"])
 
-        print("\nResearch record ID:", record_id)
+        if record_id is not None:
+            print("\nResearch record ID:", record_id)
+        else:
+            print("\nResearch persistence: NOT SAVED")
 
         if session_id:
             print("Session ID:", session_id)
-            print("Research reference linked to session memory.")
+            if record_id is not None and persistence_error is None:
+                print("Research reference linked to session memory.")
+
+        if persistence_error:
+            print("Persistence warning:", persistence_error)
 
         print("\n========== RESEARCH COMPLETED ==========")
+        return {
+            **research_record,
+            "record_id": str(record_id) if record_id is not None else None,
+            "persistence_status": "saved" if record_id is not None else "not_saved",
+            "persistence_error": persistence_error,
+        }
 
     finally:
         client.close()

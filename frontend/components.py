@@ -176,29 +176,10 @@ def safe_text(value, default="—"):
 
 
 def render_empty_state(title, description):
-    """Render a polished empty state."""
-    st.markdown(
-        f"""
-        <div class="cl-panel"
-             style="text-align:center;padding:38px 22px;">
-            <div style="
-                font-size:32px;
-                color:#42D6AE;
-                margin-bottom:12px;
-            ">◇</div>
-
-            <div class="cl-panel-title">
-                {escape(str(title))}
-            </div>
-
-            <div class="cl-panel-subtitle"
-                 style="margin-top:9px;margin-bottom:0;">
-                {escape(str(description))}
-            </div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
+    """Render an accessible empty state using native Streamlit elements."""
+    with st.container(border=True):
+        st.markdown(f"**{title}**")
+        st.caption(description)
 
 
 def render_document_link(url, label="Open source document"):

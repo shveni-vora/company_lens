@@ -1,7 +1,7 @@
 
 """
 Company Lens - Strategic Change Tracker
-Version: 1.3.0
+Version: 1.4.0
 
 Layout-aware analysis of consecutive annual reports.
 
@@ -17,22 +17,26 @@ Improvements:
 """
 
 import hashlib
+import os
 import re
+import tempfile
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import urlparse
 
 import pymupdf as fitz
+import requests
 
 from database.mongodb import connect_to_mongodb
+from database.project_scope import PROJECT_SCOPE_ID, get_project_symbols
 
 
 # ---------------------------------------------------------
 # 1. CONFIGURATION
 # ---------------------------------------------------------
 
-ANALYSIS_VERSION = "1.3.0"
-COMPANY_SYMBOL = "RELIANCE"
+ANALYSIS_VERSION = "1.4.0"
 REPORT_TYPE = "strategic_change_tracker"
 
 MAX_EVIDENCE_PER_PERIOD = 6
@@ -576,53 +580,114 @@ def calculate_file_sha256(file_path):
 
 def resolve_pdf_path(report):
     """
-    Resolve the PDF path recorded in MongoDB.
+    Resolve a hash-verified annual-report PDF.
 
-    Relative paths are resolved from the project root.
-    The file hash must match the filing record.
+    Prefer the local path when available. For portable deployments where
+    MongoDB contains a machine-specific path, download the original NSE
+    source PDF into a SHA-256-named temporary cache and verify it before use.
     """
-    stored_path = report.get("local_path")
-
-    if not stored_path:
-        raise ValueError(
-            f"No local_path recorded for "
-            f"{report.get('financial_year')}."
-        )
-
-    project_root = Path(__file__).resolve().parents[1]
-    pdf_path = Path(stored_path)
-
-    if not pdf_path.is_absolute():
-        pdf_path = project_root / pdf_path
-
-    pdf_path = pdf_path.resolve()
-
-    if not pdf_path.exists():
-        raise FileNotFoundError(
-            f"Annual report PDF not found: {pdf_path}"
-        )
-
     expected_hash = report.get("sha256")
-
     if not expected_hash:
         raise ValueError(
-            f"No SHA256 recorded for "
+            f"No SHA256 recorded for {report.get('financial_year')}."
+        )
+    expected_hash = str(expected_hash).lower()
+
+    stored_path = report.get("local_path")
+    if stored_path:
+        project_root = Path(__file__).resolve().parents[1]
+        pdf_path = Path(stored_path)
+        if not pdf_path.is_absolute():
+            pdf_path = project_root / pdf_path
+        pdf_path = pdf_path.resolve()
+
+        if pdf_path.is_file():
+            actual_hash = calculate_file_sha256(pdf_path).lower()
+            if actual_hash != expected_hash:
+                raise ValueError(
+                    f"SHA256 mismatch for {report.get('financial_year')}. "
+                    "The local PDF does not match the MongoDB filing record."
+                )
+            return pdf_path
+
+    document_url = report.get("document_url")
+    parsed_url = urlparse(str(document_url or ""))
+    hostname = (parsed_url.hostname or "").lower()
+    if (
+        parsed_url.scheme != "https"
+        or not (hostname == "nseindia.com" or hostname.endswith(".nseindia.com"))
+    ):
+        raise ValueError(
+            f"No usable local PDF and no approved HTTPS NSE source URL for "
             f"{report.get('financial_year')}."
         )
 
-    actual_hash = calculate_file_sha256(pdf_path)
+    cache_dir = Path(tempfile.gettempdir()) / "company_lens_annual_reports"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    cached_pdf = cache_dir / f"{expected_hash}.pdf"
 
-    if actual_hash.lower() != expected_hash.lower():
-        raise ValueError(
-            f"SHA256 mismatch for "
-            f"{report.get('financial_year')}. "
-            "The local PDF does not match the MongoDB filing record."
+    if cached_pdf.is_file():
+        if calculate_file_sha256(cached_pdf).lower() == expected_hash:
+            return cached_pdf
+        cached_pdf.unlink(missing_ok=True)
+
+    temporary_path = None
+    digest = hashlib.sha256()
+    total_bytes = 0
+    max_download_bytes = 150 * 1024 * 1024
+
+    try:
+        response = requests.get(
+            document_url,
+            headers={
+                "User-Agent": (
+                    "Mozilla/5.0 (compatible; CompanyLens/1.0; "
+                    "+https://github.com/shveni-vora/company_lens)"
+                ),
+                "Accept": "application/pdf,*/*;q=0.8",
+            },
+            stream=True,
+            timeout=(15, 90),
         )
+        response.raise_for_status()
 
-    return pdf_path
+        with tempfile.NamedTemporaryFile(
+            mode="wb",
+            suffix=".part",
+            prefix="company_lens_",
+            dir=cache_dir,
+            delete=False,
+        ) as handle:
+            temporary_path = Path(handle.name)
+            for chunk in response.iter_content(chunk_size=1024 * 1024):
+                if not chunk:
+                    continue
+                total_bytes += len(chunk)
+                if total_bytes > max_download_bytes:
+                    raise ValueError(
+                        "Annual-report PDF exceeds the 150 MB download safety limit."
+                    )
+                digest.update(chunk)
+                handle.write(chunk)
+
+        if total_bytes == 0:
+            raise ValueError("The annual-report source returned an empty file.")
+
+        if digest.hexdigest().lower() != expected_hash:
+            raise ValueError(
+                f"Downloaded annual report SHA256 mismatch for "
+                f"{report.get('financial_year')}."
+            )
+
+        os.replace(temporary_path, cached_pdf)
+        temporary_path = None
+        return cached_pdf
+
+    finally:
+        if temporary_path is not None:
+            temporary_path.unlink(missing_ok=True)
 
 
-# ---------------------------------------------------------
 # 6. PAGE REGIONS AND TEXT BLOCKS
 # ---------------------------------------------------------
 
@@ -1098,7 +1163,7 @@ def evaluate_page_region(
             "passage_details": selected_excerpts,
 
             "extraction_engine": "PyMuPDF",
-            "evidence_method": "layout_aware_context_windows_v1.3",
+            "evidence_method": "layout_aware_context_windows_v1.4",
         }
 
     return results
@@ -1108,11 +1173,11 @@ def evaluate_page_region(
 # 9. ANNUAL REPORT LOADING AND VALIDATION
 # ---------------------------------------------------------
 
-def load_annual_reports(db):
-    """Load extracted annual reports chronologically."""
+def load_annual_reports(db, company_symbol):
+    """Load one cohort company's extracted annual reports chronologically."""
     reports = list(
         db.filings.find({
-            "company_symbol": COMPANY_SYMBOL,
+            "company_symbol": company_symbol,
             "filing_type": "annual_report",
             "extraction_status": "completed",
             "sha256": {
@@ -1143,7 +1208,7 @@ def validate_stored_document_pages(db, report):
     """
     pages = list(
         db.document_pages.find({
-            "company_symbol": COMPANY_SYMBOL,
+            "company_symbol": report.get("company_symbol"),
             "document_sha256": report.get("sha256"),
         }).sort("page_number", 1)
     )
@@ -1500,7 +1565,11 @@ def build_report(
     return {
         "report_type": REPORT_TYPE,
         "analysis_version": ANALYSIS_VERSION,
-        "company_symbol": COMPANY_SYMBOL,
+        "scope": PROJECT_SCOPE_ID,
+        "company_symbol": (
+            current_report.get("company_symbol")
+            or previous_report.get("company_symbol")
+        ),
 
         "comparison_period": (
             f"{previous_year} vs {current_year}"
@@ -1598,7 +1667,7 @@ def save_report(db, report):
     query = {
         "report_type": REPORT_TYPE,
         "analysis_version": ANALYSIS_VERSION,
-        "company_symbol": COMPANY_SYMBOL,
+        "company_symbol": report["company_symbol"],
         "comparison_period": report["comparison_period"],
     }
 
@@ -1622,135 +1691,171 @@ def save_report(db, report):
 # 15. MAIN EXECUTION
 # ---------------------------------------------------------
 
-def run_strategic_change_tracker():
-    """Run the complete v1.3 strategic change tracker."""
-    client, db = connect_to_mongodb()
+def _run_company_strategic_tracker(db, company_symbol, persist=True):
+    """Analyze consecutive annual reports for one cohort company."""
+    reports = load_annual_reports(db, company_symbol)
+    analyzed_reports = []
+
+    for report in reports:
+        stored_page_count = validate_stored_document_pages(db, report)
+        analysis, stats = analyze_report_pdf(report)
+        analyzed_reports.append({
+            "report": report,
+            "analysis": analysis,
+            "stats": stats,
+            "stored_page_count": stored_page_count,
+        })
+
+    generated_reports = []
+    for index in range(1, len(analyzed_reports)):
+        previous = analyzed_reports[index - 1]
+        current = analyzed_reports[index]
+        comparison_report = build_report(
+            previous["report"],
+            current["report"],
+            previous["analysis"],
+            current["analysis"],
+            previous["stats"],
+            current["stats"],
+        )
+        if persist:
+            save_report(db, comparison_report)
+        generated_reports.append(comparison_report)
+
+    return {
+        "company_symbol": company_symbol,
+        "status": "completed" if generated_reports else "insufficient_data",
+        "annual_reports_analyzed": len(analyzed_reports),
+        "comparisons_generated": len(generated_reports),
+        "reports": generated_reports,
+        "reason": (
+            None if generated_reports
+            else "At least two completed annual reports are required."
+        ),
+    }
+
+
+def run_strategic_change_tracker(company_symbol=None, db=None, persist=True):
+    """Run v1.4.0 for one company or the complete frozen 57-company cohort.
+
+    When no symbol is supplied, every registered project company is handled
+    independently. A missing PDF or insufficient annual-report history for
+    one company does not prevent the remaining cohort from being processed.
+
+    Pass an existing database and persist=False for a read-only preview.
+    """
+    client = None
+    if db is None:
+        client, db = connect_to_mongodb()
 
     try:
-        print("\n========== STRATEGIC CHANGE TRACKER ==========")
-        print("Company:", COMPANY_SYMBOL)
+        cohort_symbols = get_project_symbols(db)
+        selected_symbols = (
+            [str(company_symbol).strip().upper()]
+            if company_symbol else cohort_symbols
+        )
+
+        unknown = [
+            symbol for symbol in selected_symbols
+            if symbol not in set(cohort_symbols)
+        ]
+        if unknown:
+            raise ValueError(
+                "Strategic analysis is restricted to the frozen 57-company "
+                f"cohort. Out-of-scope symbol(s): {', '.join(unknown)}"
+            )
+
+        print("\\n========== STRATEGIC CHANGE TRACKER ==========")
+        print("Project cohort:", len(cohort_symbols))
+        print("Companies selected:", len(selected_symbols))
         print("Analysis version:", ANALYSIS_VERSION)
         print("Method: Layout-aware contextual passage analysis")
+        print("Persistence:", "enabled" if persist else "read-only")
 
-        reports = load_annual_reports(db)
-
-        print("\nAnnual reports found:", len(reports))
-
-        analyzed_reports = []
-
-        for report in reports:
-            year = report.get("financial_year")
-
-            print(f"\n========== {year} ==========")
-
-            stored_page_count = validate_stored_document_pages(
-                db,
-                report
-            )
-
-            print(
-                "MongoDB page records validated:",
-                stored_page_count
-            )
-
-            analysis, stats = analyze_report_pdf(report)
-
-            print("PDF pages analysed:", stats["physical_pages"])
-            print("Page regions analysed:", stats["page_regions"])
-            print("Text blocks extracted:", stats["text_blocks"])
-            print("Approximate columns:", stats["approximate_columns"])
-            print(
-                "Candidate passage windows:",
-                stats["candidate_passage_windows"]
-            )
-            print(
-                "Regions with evidence:",
-                stats["regions_with_evidence"]
-            )
-
-            print("\nCategory results:")
-
-            for category, evidence in analysis.items():
-                strength = summarize_evidence_strength(
-                    evidence
+        outcomes = []
+        for index, symbol in enumerate(selected_symbols, start=1):
+            print(f"\\n[{index}/{len(selected_symbols)}] {symbol}")
+            try:
+                outcome = _run_company_strategic_tracker(
+                    db,
+                    symbol,
+                    persist=persist,
                 )
-
-                print(
-                    f"  {category}: "
-                    f"{len(evidence)} evidence regions | "
-                    f"strength: {strength['evidence_level']} | "
-                    f"high-strength regions: "
-                    f"{strength['high_strength_page_count']}"
-                )
-
-            analyzed_reports.append({
-                "report": report,
-                "analysis": analysis,
-                "stats": stats,
-            })
-
-        print("\n========== GENERATING COMPARISONS ==========")
-
-        saved_count = 0
-
-        for index in range(1, len(analyzed_reports)):
-            previous = analyzed_reports[index - 1]
-            current = analyzed_reports[index]
-
-            comparison_report = build_report(
-                previous["report"],
-                current["report"],
-                previous["analysis"],
-                current["analysis"],
-                previous["stats"],
-                current["stats"],
-            )
-
-            result = save_report(
-                db,
-                comparison_report
-            )
-
-            saved_count += 1
-
-            print("\n----------------------------------------")
+            except ValueError as error:
+                outcome = {
+                    "company_symbol": symbol,
+                    "status": "insufficient_data",
+                    "annual_reports_analyzed": 0,
+                    "comparisons_generated": 0,
+                    "reports": [],
+                    "reason": str(error),
+                }
+            except Exception as error:
+                outcome = {
+                    "company_symbol": symbol,
+                    "status": "failed",
+                    "annual_reports_analyzed": 0,
+                    "comparisons_generated": 0,
+                    "reports": [],
+                    "reason": f"{type(error).__name__}: {error}",
+                }
+            outcomes.append(outcome)
             print(
-                "Comparison:",
-                comparison_report["comparison_period"]
+                f"Status: {outcome['status']} · "
+                f"annual reports: {outcome['annual_reports_analyzed']} · "
+                f"comparisons: {outcome['comparisons_generated']}"
             )
+            if outcome.get("reason"):
+                print("Reason:", outcome["reason"])
 
-            print(
-                "Categories analysed:",
-                comparison_report["summary"]["total_categories"]
-            )
+        completed = sum(item["status"] == "completed" for item in outcomes)
+        insufficient = sum(item["status"] == "insufficient_data" for item in outcomes)
+        failed = sum(item["status"] == "failed" for item in outcomes)
+        comparisons = sum(item["comparisons_generated"] for item in outcomes)
 
-            print("Classification counts:")
+        summary = {
+            "project_scope": PROJECT_SCOPE_ID,
+            "cohort_companies": len(cohort_symbols),
+            "companies_attempted": len(selected_symbols),
+            "companies_completed": completed,
+            "companies_insufficient_data": insufficient,
+            "companies_failed": failed,
+            "comparisons_generated": comparisons,
+            "persisted": bool(persist),
+            "company_results": outcomes,
+        }
 
-            for classification, count in (
-                comparison_report["summary"]["classification_counts"].items()
-            ):
-                print(f"  {classification}: {count}")
-
-            print("MongoDB operation:")
-            print(
-                "  Inserted:",
-                result.upserted_id is not None
-            )
-            print(
-                "  Modified:",
-                result.modified_count
-            )
-
-        print("\n========== EXECUTION SUMMARY ==========")
-        print("Annual reports analysed:", len(analyzed_reports))
-        print("Comparisons saved:", saved_count)
-        print("Report type:", REPORT_TYPE)
-        print("Analysis version:", ANALYSIS_VERSION)
-        print("Execution completed successfully.")
+        print("\\n========== STRATEGIC TRACKER SUMMARY ==========")
+        print("Companies attempted:", len(selected_symbols))
+        print("Completed:", completed)
+        print("Insufficient data:", insufficient)
+        print("Failed:", failed)
+        print("Comparisons generated:", comparisons)
+        print("Persistence:", "enabled" if persist else "read-only")
+        return summary
 
     finally:
-        client.close()
+        if client is not None:
+            client.close()
 
 
 if __name__ == "__main__":
-    run_strategic_change_tracker()
+    import argparse
+
+    parser = argparse.ArgumentParser(
+        description="Run Strategic Change Tracker for the 57-company cohort."
+    )
+    parser.add_argument(
+        "--company",
+        help="Optional in-scope NSE symbol. Omit to process the complete cohort.",
+    )
+    parser.add_argument(
+        "--read-only",
+        action="store_true",
+        help="Build reports without writing them to MongoDB.",
+    )
+    args = parser.parse_args()
+    run_strategic_change_tracker(
+        company_symbol=args.company,
+        persist=not args.read_only,
+    )

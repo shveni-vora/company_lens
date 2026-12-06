@@ -6,7 +6,7 @@ from database.mongodb import connect_to_mongodb
 from database.project_scope import PROJECT_SCOPE_ID, get_project_companies
 
 
-ANALYSIS_VERSION = "1.0.0"
+ANALYSIS_VERSION = "1.1.0"
 MIN_COMPANIES_FOR_OPPORTUNITY = 2
 
 CATEGORY_LABELS = {
@@ -37,17 +37,39 @@ def extract_report_evidence(report):
             evidence_items = finding.get(period_type, [])
 
             for item in evidence_items:
-                excerpts = item.get("source_excerpts", [])
+                raw_excerpts = item.get("source_excerpts", [])
+                if isinstance(raw_excerpts, str):
+                    raw_excerpts = [raw_excerpts]
+                if not isinstance(raw_excerpts, list):
+                    raw_excerpts = []
+                excerpts = [
+                    str(value).strip()
+                    for value in raw_excerpts
+                    if isinstance(value, str) and value.strip()
+                ]
+                document_url = item.get("document_url")
+                document_hash = item.get("document_sha256")
+                page_number = item.get("pdf_page_number")
+                company_symbol = (
+                    item.get("company_symbol")
+                    or report.get("company_symbol")
+                )
 
-                if not excerpts:
-                    excerpts = ["No source excerpt supplied."]
+                # Radar themes require traceable source passages, not just
+                # category labels or metadata without a page-level citation.
+                if not (
+                    company_symbol
+                    and company_symbol == report.get("company_symbol")
+                    and document_url
+                    and document_hash
+                    and page_number is not None
+                    and excerpts
+                ):
+                    continue
 
                 for excerpt in excerpts:
                     extracted.append({
-                        "company_symbol": item.get(
-                            "company_symbol",
-                            report.get("company_symbol")
-                        ),
+                        "company_symbol": company_symbol,
                         "category": category,
                         "period": (
                             report.get("previous_period")
@@ -55,9 +77,9 @@ def extract_report_evidence(report):
                             else report.get("current_period")
                         ),
                         "evidence_period_type": period_type,
-                        "document_url": item.get("document_url"),
-                        "document_sha256": item.get("document_sha256"),
-                        "pdf_page_number": item.get("pdf_page_number"),
+                        "document_url": document_url,
+                        "document_sha256": document_hash,
+                        "pdf_page_number": page_number,
                         "page_number_convention": item.get(
                             "page_number_convention"
                         ),
@@ -121,7 +143,14 @@ def build_radar_opportunities(evidence_items):
     for evidence in evidence_items:
         category = evidence.get("category", "uncategorized")
 
-        if evidence.get("company_symbol") and evidence.get("document_url"):
+        if (
+            evidence.get("company_symbol")
+            and evidence.get("document_url")
+            and evidence.get("document_sha256")
+            and evidence.get("pdf_page_number") is not None
+            and isinstance(evidence.get("source_excerpt"), str)
+            and evidence["source_excerpt"].strip()
+        ):
             grouped[category].append(evidence)
 
     opportunities = []
@@ -150,16 +179,16 @@ def build_radar_opportunities(evidence_items):
             coverage_status = "insufficient_company_coverage"
 
         score = (
-    calculate_opportunity_score(
-        company_count,
-        evidence_count,
-        len(periods)
-    )
-    if company_count >= MIN_COMPANIES_FOR_OPPORTUNITY
-    else None
-)
+            calculate_opportunity_score(
+                company_count,
+                evidence_count,
+                len(periods)
+            )
+            if company_count >= MIN_COMPANIES_FOR_OPPORTUNITY
+            else None
+        )
 
-    opportunities.append({
+        opportunities.append({
             "category": category,
             "theme": CATEGORY_LABELS.get(
                 category,
@@ -198,8 +227,15 @@ def build_radar_opportunities(evidence_items):
     return opportunities
 
 
-def generate_cross_company_radar():
-    client, db = connect_to_mongodb()
+def generate_cross_company_radar(db=None, persist=True):
+    """Build the 57-company radar, optionally persisting the result.
+
+    Passing an existing database handle allows the dashboard to render the
+    report in read-only mode when MongoDB writes are unavailable.
+    """
+    client = None
+    if db is None:
+        client, db = connect_to_mongodb()
 
     try:
         print("\n========== CROSS-COMPANY OPPORTUNITY RADAR ==========")
@@ -211,13 +247,14 @@ def generate_cross_company_radar():
 
         # Load completed Strategic Change Tracker reports.
         reports = list(
-    db["intelligence_reports"].find({
-        "report_type": "strategic_change_tracker",
-        "report_status": "completed",
-        "analysis_version": "1.3.0",
-        "company_symbol": {"$in": project_symbols}
-    })
-)
+            db["intelligence_reports"].find({
+                "report_type": "strategic_change_tracker",
+                "report_status": "completed",
+                "analysis_version": "1.4.0",
+                "scope": PROJECT_SCOPE_ID,
+                "company_symbol": {"$in": project_symbols},
+            })
+        )
 
         if not reports:
             print("No completed Strategic Change Tracker reports found; generating an empty-coverage report for the project cohort.")
@@ -308,15 +345,17 @@ def generate_cross_company_radar():
 
         # Persist one current report per analysis version so repeated
         # batch ingestion runs remain idempotent.
-        result = db["intelligence_reports"].replace_one(
-            {
-                "report_type": "cross_company_opportunity_radar",
-                "analysis_version": ANALYSIS_VERSION,
-                "scope": PROJECT_SCOPE_ID,
-            },
-            report_document,
-            upsert=True,
-        )
+        result = None
+        if persist:
+            result = db["intelligence_reports"].replace_one(
+                {
+                    "report_type": "cross_company_opportunity_radar",
+                    "analysis_version": ANALYSIS_VERSION,
+                    "scope": PROJECT_SCOPE_ID,
+                },
+                report_document,
+                upsert=True,
+            )
 
         print("\nOverall status:", overall_status)
         print("Participating companies:", len(participating_companies))
@@ -333,15 +372,18 @@ def generate_cross_company_radar():
             print("Priority score:", opportunity["priority_score"])
             print("Coverage:", opportunity["coverage_status"])
 
-        print("\nReport saved successfully.")
+        print("\nReport persisted successfully." if persist else "\nRead-only report built successfully.")
         print(
             "MongoDB report ID:",
-            result.upserted_id or "updated existing report",
+            (result.upserted_id or "updated existing report")
+            if result is not None else "read-only preview",
         )
         print("\n========== RADAR COMPLETED ==========")
+        return report_document
 
     finally:
-        client.close()
+        if client is not None:
+            client.close()
 
 
 if __name__ == "__main__":
