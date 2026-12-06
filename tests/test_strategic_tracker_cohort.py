@@ -25,6 +25,7 @@ class StrategicTrackerCohortTests(unittest.TestCase):
 
         self.assertEqual(report["company_symbol"], "ABB")
         self.assertEqual(report["report_status"], "completed")
+        self.assertEqual(report["scope"], "company_lens_57_company_cohort")
         self.assertEqual(report["summary"]["total_categories"], 7)
 
 
