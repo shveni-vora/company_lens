@@ -6,6 +6,7 @@ All company-level dashboard queries are restricted to the final 57-company
 project cohort. The 100-company registry is preserved in MongoDB.
 """
 from datetime import datetime, timezone
+from pathlib import Path
 
 from database.mongodb import connect_to_mongodb
 from database.project_scope import (
@@ -545,17 +546,21 @@ def get_company_coverage(db):
             "company_symbol", {"company_symbol": {"$in": symbols}}
         ))
     )
-    downloaded = sorted(
-        set(db.filings.distinct(
-            "company_symbol",
-            {
-                "company_symbol": {"$in": symbols},
-                "document_status": "downloaded",
-                "local_path": {"$type": "string", "$ne": ""},
-                "sha256": {"$type": "string", "$ne": ""},
-            },
-        ))
+    downloaded_records = db.filings.find(
+        {
+            "company_symbol": {"$in": symbols},
+            "document_status": "downloaded",
+            "local_path": {"$type": "string", "$ne": ""},
+            "sha256": {"$type": "string", "$ne": ""},
+        },
+        {"_id": 0, "company_symbol": 1, "local_path": 1},
     )
+    downloaded = sorted({
+        record["company_symbol"]
+        for record in downloaded_records
+        if record.get("company_symbol")
+        and Path(record["local_path"]).is_file()
+    })
     # Page records are authoritative evidence that extraction produced output.
     # Filing status can be stale or unset after successful page extraction.
     processed = sorted(
