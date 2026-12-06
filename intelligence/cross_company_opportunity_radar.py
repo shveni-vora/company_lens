@@ -6,7 +6,7 @@ from database.mongodb import connect_to_mongodb
 from database.project_scope import PROJECT_SCOPE_ID, get_project_companies
 
 
-ANALYSIS_VERSION = "1.0.0"
+ANALYSIS_VERSION = "1.1.0"
 MIN_COMPANIES_FOR_OPPORTUNITY = 2
 
 CATEGORY_LABELS = {
@@ -37,17 +37,33 @@ def extract_report_evidence(report):
             evidence_items = finding.get(period_type, [])
 
             for item in evidence_items:
-                excerpts = item.get("source_excerpts", [])
+                excerpts = [
+                    str(value).strip()
+                    for value in item.get("source_excerpts", [])
+                    if isinstance(value, str) and value.strip()
+                ]
+                document_url = item.get("document_url")
+                document_hash = item.get("document_sha256")
+                page_number = item.get("pdf_page_number")
+                company_symbol = (
+                    item.get("company_symbol")
+                    or report.get("company_symbol")
+                )
 
-                if not excerpts:
-                    excerpts = ["No source excerpt supplied."]
+                # Radar themes require traceable source passages, not just
+                # category labels or metadata without a page-level citation.
+                if not (
+                    company_symbol
+                    and document_url
+                    and document_hash
+                    and page_number is not None
+                    and excerpts
+                ):
+                    continue
 
                 for excerpt in excerpts:
                     extracted.append({
-                        "company_symbol": item.get(
-                            "company_symbol",
-                            report.get("company_symbol")
-                        ),
+                        "company_symbol": company_symbol,
                         "category": category,
                         "period": (
                             report.get("previous_period")
@@ -55,9 +71,9 @@ def extract_report_evidence(report):
                             else report.get("current_period")
                         ),
                         "evidence_period_type": period_type,
-                        "document_url": item.get("document_url"),
-                        "document_sha256": item.get("document_sha256"),
-                        "pdf_page_number": item.get("pdf_page_number"),
+                        "document_url": document_url,
+                        "document_sha256": document_hash,
+                        "pdf_page_number": page_number,
                         "page_number_convention": item.get(
                             "page_number_convention"
                         ),
@@ -121,7 +137,14 @@ def build_radar_opportunities(evidence_items):
     for evidence in evidence_items:
         category = evidence.get("category", "uncategorized")
 
-        if evidence.get("company_symbol") and evidence.get("document_url"):
+        if (
+            evidence.get("company_symbol")
+            and evidence.get("document_url")
+            and evidence.get("document_sha256")
+            and evidence.get("pdf_page_number") is not None
+            and isinstance(evidence.get("source_excerpt"), str)
+            and evidence["source_excerpt"].strip()
+        ):
             grouped[category].append(evidence)
 
     opportunities = []
