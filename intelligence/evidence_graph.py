@@ -60,6 +60,98 @@ def add_document_node(graph, company_symbol, document_url,
     return document_id
 
 
+def add_source_page_node(
+    graph,
+    company_symbol,
+    document_id,
+    page_number,
+    page_number_convention=None,
+    printed_page_number=None,
+):
+    """Create a stable page node for a cited source page."""
+    if page_number is None:
+        return None
+    page_id = make_id(
+        "source_page", company_symbol, document_id, page_number
+    )
+    add_node(
+        graph,
+        page_id,
+        "source_page",
+        company_symbol=company_symbol,
+        page_number=page_number,
+        page_number_convention=page_number_convention,
+        printed_page_number=printed_page_number,
+    )
+    add_edge(graph, page_id, document_id, "page_of_document")
+    return page_id
+
+
+def add_source_archive_nodes(graph, company_id, company_symbol, filings, page_summaries):
+    """Add source-document and per-document extracted-page coverage nodes."""
+    documents = {}
+    for filing in filings:
+        document_hash = filing.get("sha256") or filing.get("document_sha256")
+        document_url = filing.get("document_url")
+        if not document_hash and not document_url:
+            continue
+        key = document_hash or document_url
+        document_id = add_document_node(
+            graph,
+            company_symbol,
+            document_url,
+            document_hash,
+            filing.get("filing_title") or filing.get("document_title"),
+        )
+        documents[key] = document_id
+        add_edge(
+            graph,
+            company_id,
+            document_id,
+            "has_source_document",
+            filing_type=filing.get("filing_type"),
+            financial_year=filing.get("financial_year"),
+            document_status=filing.get("document_status"),
+            extraction_status=filing.get("extraction_status"),
+        )
+
+    archive_count = 0
+    for summary in page_summaries:
+        document_hash = summary.get("document_sha256")
+        document_url = summary.get("document_url")
+        key = document_hash or document_url
+        if not key:
+            continue
+        document_id = documents.get(key)
+        if document_id is None:
+            document_id = add_document_node(
+                graph,
+                company_symbol,
+                document_url,
+                document_hash,
+                summary.get("document_title"),
+            )
+            documents[key] = document_id
+            add_edge(graph, company_id, document_id, "has_source_document")
+
+        archive_id = make_id("extracted_page_archive", company_symbol, key)
+        add_node(
+            graph,
+            archive_id,
+            "extracted_page_archive",
+            company_symbol=company_symbol,
+            page_count=int(summary.get("page_count", 0) or 0),
+            text_page_count=int(summary.get("text_page_count", 0) or 0),
+            empty_page_count=int(summary.get("empty_page_count", 0) or 0),
+            first_page_number=summary.get("first_page_number"),
+            last_page_number=summary.get("last_page_number"),
+        )
+        add_edge(graph, document_id, archive_id, "has_extracted_page_archive")
+        archive_count += 1
+
+    return len(documents), archive_count
+
+
 def add_company_node(graph, company):
     symbol = company.get("symbol")
 
@@ -131,16 +223,18 @@ def add_financial_nodes(graph, company_id, records):
             record.get("document_title"),
         )
 
-        add_edge(
+        page_id = add_source_page_node(
             graph,
-            observation_id,
+            symbol,
             document_id,
-            "supported_by",
-            pdf_page_index=record.get("page_number"),
-            pdf_page_reference=record.get("page_number"),
-            page_number_convention=record.get("page_number_convention"),
-            printed_page_number=record.get("printed_page_number"),
+            record.get("page_number"),
+            record.get("page_number_convention"),
+            record.get("printed_page_number"),
         )
+        if page_id:
+            add_edge(graph, observation_id, page_id, "supported_by_page")
+        else:
+            add_edge(graph, observation_id, document_id, "supported_by")
 
         observation_ids.setdefault(metric, []).append(
             observation_id
@@ -257,16 +351,18 @@ def add_strategic_nodes(graph, company_id, reports):
                         evidence.get("document_title"),
                     )
 
-                    add_edge(
+                    page_id = add_source_page_node(
                         graph,
-                        evidence_id,
+                        symbol,
                         document_id,
-                        "sourced_from",
-                        pdf_page_number=pdf_page,
-                        page_number_convention=evidence.get(
-                            "page_number_convention"
-                        ),
+                        pdf_page,
+                        evidence.get("page_number_convention"),
+                        evidence.get("printed_page_number"),
                     )
+                    if page_id:
+                        add_edge(graph, evidence_id, page_id, "supported_by_page")
+                    else:
+                        add_edge(graph, evidence_id, document_id, "sourced_from")
 
                     evidence_count += 1
 
@@ -432,6 +528,57 @@ def generate_evidence_graph(db=None, persist=True):
             }).sort("generated_at", -1)
         )
 
+        source_filings = list(
+            db["filings"].find(
+                {"company_symbol": {"$in": project_symbols}},
+                {
+                    "_id": 0,
+                    "company_symbol": 1,
+                    "filing_title": 1,
+                    "document_title": 1,
+                    "document_url": 1,
+                    "sha256": 1,
+                    "document_sha256": 1,
+                    "filing_type": 1,
+                    "financial_year": 1,
+                    "document_status": 1,
+                    "extraction_status": 1,
+                },
+            )
+        )
+        page_summaries = list(
+            db["document_pages"].aggregate([
+                {"$match": {"company_symbol": {"$in": project_symbols}}},
+                {"$group": {
+                    "_id": {
+                        "company_symbol": "$company_symbol",
+                        "document_sha256": "$document_sha256",
+                        "document_url": "$document_url",
+                    },
+                    "page_count": {"$sum": 1},
+                    "text_page_count": {
+                        "$sum": {"$cond": [{"$eq": ["$has_text", True]}, 1, 0]}
+                    },
+                    "empty_page_count": {
+                        "$sum": {"$cond": [{"$eq": ["$has_text", True]}, 0, 1]}
+                    },
+                    "first_page_number": {"$min": "$page_number"},
+                    "last_page_number": {"$max": "$page_number"},
+                }},
+                {"$project": {
+                    "_id": 0,
+                    "company_symbol": "$_id.company_symbol",
+                    "document_sha256": "$_id.document_sha256",
+                    "document_url": "$_id.document_url",
+                    "page_count": 1,
+                    "text_page_count": 1,
+                    "empty_page_count": 1,
+                    "first_page_number": 1,
+                    "last_page_number": 1,
+                }},
+            ])
+        )
+
         print("Registered companies:", len(companies))
         print("Validated financial records:", len(financial_records))
         print("Accepted strategic reports:", len(strategic_reports))
@@ -456,13 +603,41 @@ def generate_evidence_graph(db=None, persist=True):
             if symbol and symbol not in anomaly_by_company:
                 anomaly_by_company[symbol] = report
 
+        filings_by_company = {}
+        for filing in source_filings:
+            filings_by_company.setdefault(
+                filing.get("company_symbol"), []
+            ).append(filing)
+
+        pages_by_company = {}
+        for summary in page_summaries:
+            pages_by_company.setdefault(
+                summary.get("company_symbol"), []
+            ).append(summary)
+
         companies_with_evidence = 0
+        companies_with_sources = 0
+        total_source_documents = 0
+        total_page_archives = 0
         total_financial_nodes = 0
         total_strategic_evidence = 0
         total_anomaly_findings = 0
 
         for company in companies:
             symbol = company.get("symbol")
+            company_id = add_company_node(graph, company)
+
+            document_count, archive_count = add_source_archive_nodes(
+                graph,
+                company_id,
+                symbol,
+                filings_by_company.get(symbol, []),
+                pages_by_company.get(symbol, []),
+            )
+            total_source_documents += document_count
+            total_page_archives += archive_count
+            if document_count or archive_count:
+                companies_with_sources += 1
 
             company_financial = financial_by_company.get(
                 symbol, []
@@ -472,15 +647,14 @@ def generate_evidence_graph(db=None, persist=True):
             )
             company_anomaly = anomaly_by_company.get(symbol)
 
-            if not (
-                company_financial
+            if (
+                document_count
+                or archive_count
+                or company_financial
                 or company_strategic
                 or company_anomaly
             ):
-                continue
-
-            company_id = add_company_node(graph, company)
-            companies_with_evidence += 1
+                companies_with_evidence += 1
 
             observation_ids = add_financial_nodes(
                 graph,
@@ -537,6 +711,9 @@ def generate_evidence_graph(db=None, persist=True):
                 "total_nodes": len(nodes),
                 "total_edges": len(edges),
                 "companies_with_evidence": companies_with_evidence,
+                "companies_with_sources": companies_with_sources,
+                "source_document_nodes": total_source_documents,
+                "extracted_page_archive_nodes": total_page_archives,
                 "nodes": len(nodes),
                 "edges": len(edges),
                 "financial_metric_types": total_financial_nodes,
@@ -550,7 +727,7 @@ def generate_evidence_graph(db=None, persist=True):
             "nodes": nodes,
             "edges": edges,
             "limitations": [
-                "The graph only includes companies with processed evidence.",
+                "All registered cohort companies are represented; source coverage depends on available filing and page records.",
                 "Only validated consolidated financial records are included.",
                 "Strategic evidence inherits the limitations of "
                 "Strategic Change Tracker v1.3.0.",
