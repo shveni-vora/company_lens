@@ -1895,9 +1895,33 @@ def render_ai_research(db, symbol=None):
                     )
                     try:
                         from intelligence.ai_research_engine import run_research
+                        session_key = f"ai_research_session_{symbol}"
+                        session_id = st.session_state.get(session_key)
+                        session_creation_error = None
+                        if not session_id:
+                            try:
+                                from intelligence.session_followup_memory import create_session
+                                session_id = create_session(
+                                    company_symbol=symbol,
+                                    company_name=company_name,
+                                    session_title=f"{company_name} research",
+                                )
+                                st.session_state[session_key] = session_id
+                            except Exception as session_error:
+                                # Research remains available without persistent
+                                # follow-up memory when MongoDB writes are blocked.
+                                session_creation_error = (
+                                    f"{type(session_error).__name__}: {session_error}"
+                                )
+
                         with st.spinner(f"Researching {company_name}..."):
-                            result = run_research(scoped_question)
+                            result = run_research(
+                                scoped_question,
+                                session_id=session_id,
+                            )
                         if isinstance(result, dict):
+                            if session_creation_error:
+                                result["session_memory_error"] = session_creation_error
                             st.session_state[f"latest_ai_research_result_{symbol}"] = result
                             if result.get("persistence_status") == "saved":
                                 st.success("Research generated and saved.")
@@ -1927,6 +1951,13 @@ def render_ai_research(db, symbol=None):
                     st.caption("Session-only result · not saved to MongoDB")
                 if latest_result.get("persistence_error"):
                     st.warning(latest_result["persistence_error"])
+                if latest_result.get("session_memory_error"):
+                    st.caption(
+                        "Follow-up session memory is unavailable; the current answer is still shown. "
+                        + str(latest_result["session_memory_error"])
+                    )
+                elif latest_result.get("session_id"):
+                    st.caption("Persistent follow-up session: " + str(latest_result["session_id"]))
                 st.markdown("**Answer**")
                 st.write(latest_result.get("answer", "No answer returned."))
                 latest_evidence = latest_result.get("evidence", [])
