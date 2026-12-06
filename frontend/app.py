@@ -2021,8 +2021,10 @@ def render_operations(db, symbol=None):
                 "Company": filing.get("company_symbol"),
                 "Document": filing.get("filing_title"),
                 "Type": pretty_label(filing.get("filing_type", "")),
-                "Download": filing.get("document_status"),
-                "Extraction": filing_extraction_label(filing),
+                "Download": filing_download_label(filing),
+                "Extraction": filing_extraction_label(
+                    filing, db, filing.get("company_symbol")
+                ),
                 "Pages": str(filing_page_count(db, filing, filing.get("company_symbol"))),
                 "Latest check": filing.get(
                     "last_download_check_status", "—"
