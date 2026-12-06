@@ -524,6 +524,9 @@ def generate_evidence_graph(db=None, persist=True):
         anomaly_reports = list(
             db["intelligence_reports"].find({
                 "report_type": "financial_anomaly_detection",
+                "analysis_version": "2.0.0",
+                "scope": PROJECT_SCOPE_ID,
+                "report_status": "completed",
                 "company_symbol": {"$in": project_symbols},
             }).sort("generated_at", -1)
         )
