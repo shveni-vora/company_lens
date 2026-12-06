@@ -17,12 +17,16 @@ Improvements:
 """
 
 import hashlib
+import os
 import re
+import tempfile
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import urlparse
 
 import pymupdf as fitz
+import requests
 
 from database.mongodb import connect_to_mongodb
 from database.project_scope import PROJECT_SCOPE_ID, get_project_symbols
@@ -576,53 +580,114 @@ def calculate_file_sha256(file_path):
 
 def resolve_pdf_path(report):
     """
-    Resolve the PDF path recorded in MongoDB.
+    Resolve a hash-verified annual-report PDF.
 
-    Relative paths are resolved from the project root.
-    The file hash must match the filing record.
+    Prefer the local path when available. For portable deployments where
+    MongoDB contains a machine-specific path, download the original NSE
+    source PDF into a SHA-256-named temporary cache and verify it before use.
     """
-    stored_path = report.get("local_path")
-
-    if not stored_path:
-        raise ValueError(
-            f"No local_path recorded for "
-            f"{report.get('financial_year')}."
-        )
-
-    project_root = Path(__file__).resolve().parents[1]
-    pdf_path = Path(stored_path)
-
-    if not pdf_path.is_absolute():
-        pdf_path = project_root / pdf_path
-
-    pdf_path = pdf_path.resolve()
-
-    if not pdf_path.exists():
-        raise FileNotFoundError(
-            f"Annual report PDF not found: {pdf_path}"
-        )
-
     expected_hash = report.get("sha256")
-
     if not expected_hash:
         raise ValueError(
-            f"No SHA256 recorded for "
+            f"No SHA256 recorded for {report.get('financial_year')}."
+        )
+    expected_hash = str(expected_hash).lower()
+
+    stored_path = report.get("local_path")
+    if stored_path:
+        project_root = Path(__file__).resolve().parents[1]
+        pdf_path = Path(stored_path)
+        if not pdf_path.is_absolute():
+            pdf_path = project_root / pdf_path
+        pdf_path = pdf_path.resolve()
+
+        if pdf_path.is_file():
+            actual_hash = calculate_file_sha256(pdf_path).lower()
+            if actual_hash != expected_hash:
+                raise ValueError(
+                    f"SHA256 mismatch for {report.get('financial_year')}. "
+                    "The local PDF does not match the MongoDB filing record."
+                )
+            return pdf_path
+
+    document_url = report.get("document_url")
+    parsed_url = urlparse(str(document_url or ""))
+    hostname = (parsed_url.hostname or "").lower()
+    if (
+        parsed_url.scheme != "https"
+        or not (hostname == "nseindia.com" or hostname.endswith(".nseindia.com"))
+    ):
+        raise ValueError(
+            f"No usable local PDF and no approved HTTPS NSE source URL for "
             f"{report.get('financial_year')}."
         )
 
-    actual_hash = calculate_file_sha256(pdf_path)
+    cache_dir = Path(tempfile.gettempdir()) / "company_lens_annual_reports"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    cached_pdf = cache_dir / f"{expected_hash}.pdf"
 
-    if actual_hash.lower() != expected_hash.lower():
-        raise ValueError(
-            f"SHA256 mismatch for "
-            f"{report.get('financial_year')}. "
-            "The local PDF does not match the MongoDB filing record."
+    if cached_pdf.is_file():
+        if calculate_file_sha256(cached_pdf).lower() == expected_hash:
+            return cached_pdf
+        cached_pdf.unlink(missing_ok=True)
+
+    temporary_path = None
+    digest = hashlib.sha256()
+    total_bytes = 0
+    max_download_bytes = 150 * 1024 * 1024
+
+    try:
+        response = requests.get(
+            document_url,
+            headers={
+                "User-Agent": (
+                    "Mozilla/5.0 (compatible; CompanyLens/1.0; "
+                    "+https://github.com/shveni-vora/company_lens)"
+                ),
+                "Accept": "application/pdf,*/*;q=0.8",
+            },
+            stream=True,
+            timeout=(15, 90),
         )
+        response.raise_for_status()
 
-    return pdf_path
+        with tempfile.NamedTemporaryFile(
+            mode="wb",
+            suffix=".part",
+            prefix="company_lens_",
+            dir=cache_dir,
+            delete=False,
+        ) as handle:
+            temporary_path = Path(handle.name)
+            for chunk in response.iter_content(chunk_size=1024 * 1024):
+                if not chunk:
+                    continue
+                total_bytes += len(chunk)
+                if total_bytes > max_download_bytes:
+                    raise ValueError(
+                        "Annual-report PDF exceeds the 150 MB download safety limit."
+                    )
+                digest.update(chunk)
+                handle.write(chunk)
+
+        if total_bytes == 0:
+            raise ValueError("The annual-report source returned an empty file.")
+
+        if digest.hexdigest().lower() != expected_hash:
+            raise ValueError(
+                f"Downloaded annual report SHA256 mismatch for "
+                f"{report.get('financial_year')}."
+            )
+
+        os.replace(temporary_path, cached_pdf)
+        temporary_path = None
+        return cached_pdf
+
+    finally:
+        if temporary_path is not None:
+            temporary_path.unlink(missing_ok=True)
 
 
-# ---------------------------------------------------------
 # 6. PAGE REGIONS AND TEXT BLOCKS
 # ---------------------------------------------------------
 
