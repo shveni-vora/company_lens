@@ -366,7 +366,7 @@ def get_evidence_graph_report(db):
     report = get_latest_report(
         db, "evidence_graph",
         required_status="completed",
-        analysis_version="1.0.0",
+        analysis_version="1.1.0",
     )
     if report is not None and report.get("project_scope", {}).get("registered_company_count") == len(get_project_symbols(db)):
         return report
