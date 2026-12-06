@@ -223,6 +223,7 @@ Do not run the batch command while the MongoDB write quota remains exhausted.
 ## Project Documentation
 
 - [Intelligence Module Guide](docs/INTELLIGENCE_MODULE_GUIDE.md)
+- [Deployment Guide](docs/DEPLOYMENT_GUIDE.md)
 - Read-only final acceptance audit: `python -m intelligence.final_project_audit`
 
 ## Important Disclaimer
