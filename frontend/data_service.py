@@ -227,13 +227,16 @@ def get_strategic_coverage(db, symbol):
             {"_id": 0, "sha256": 1},
         )
     )
+    annual_document_hashes = {
+        filing["sha256"] for filing in annual_reports if filing.get("sha256")
+    }
     extracted_annual_reports = sum(
-        1 for filing in annual_reports
+        1 for document_hash in annual_document_hashes
         if safe_count(
             db.document_pages,
             {
                 "company_symbol": symbol,
-                "document_sha256": filing["sha256"],
+                "document_sha256": document_hash,
             },
         ) > 0
     )
