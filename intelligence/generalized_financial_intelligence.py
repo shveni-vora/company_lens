@@ -358,16 +358,22 @@ def build_company_analysis(db, symbol, consolidation=None):
 def persist_analysis(db, report):
     if report.get("report_status") != "generated":
         return None
+    scoped_report = {
+        **report,
+        "scope": PROJECT_SCOPE_ID,
+    }
     key = {
-        "company_symbol": report["company_symbol"],
+        "company_symbol": scoped_report["company_symbol"],
         "analysis_type": ANALYSIS_TYPE,
         "analysis_version": ANALYSIS_VERSION,
         "scope": PROJECT_SCOPE_ID,
-        "consolidation": report["consolidation"],
-        "current_period": report["current_period"],
-        "comparison_period": report["comparison_period"],
+        "consolidation": scoped_report["consolidation"],
+        "current_period": scoped_report["current_period"],
+        "comparison_period": scoped_report["comparison_period"],
     }
-    return db.intelligence_reports.replace_one(key, report, upsert=True)
+    return db.intelligence_reports.replace_one(
+        key, scoped_report, upsert=True
+    )
 
 
 def generate_company_financial_intelligence(db, symbol, persist=True):
