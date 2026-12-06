@@ -400,17 +400,24 @@ def get_opportunity_report(db):
 
 
 def get_scorecard_report(db):
+    # Keep the dashboard lookup aligned with the producer's version. A
+    # hard-coded stale version silently forced a read-only rebuild on every
+    # dashboard rerun and prevented the persisted report from being reused.
+    from intelligence.company_intelligence_scorecard import (
+        ANALYSIS_VERSION,
+        generate_company_intelligence_scorecard,
+    )
+
     report = get_latest_report(
         db, "company_intelligence_scorecard",
         required_status="completed",
-        analysis_version="1.3.0",
+        analysis_version=ANALYSIS_VERSION,
     )
     expected = len(get_project_symbols(db))
     if report is not None and len(report.get("scorecards", [])) == expected:
         return report
 
     # Always return one honest status row per registered cohort company.
-    from intelligence.company_intelligence_scorecard import generate_company_intelligence_scorecard
     return generate_company_intelligence_scorecard(db=db, persist=False)
 
 
