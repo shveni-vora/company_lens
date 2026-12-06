@@ -652,9 +652,7 @@ def generate_evidence_graph(db=None, persist=True):
             company_anomaly = anomaly_by_company.get(symbol)
 
             if (
-                document_count
-                or archive_count
-                or company_financial
+                company_financial
                 or company_strategic
                 or company_anomaly
             ):
