@@ -516,7 +516,7 @@ def generate_evidence_graph(db=None, persist=True):
             db["intelligence_reports"].find({
                 "report_type": "strategic_change_tracker",
                 "report_status": "completed",
-                "analysis_version": "1.3.0",
+                "analysis_version": "1.4.0",
                 "scope": PROJECT_SCOPE_ID,
                 "company_symbol": {"$in": project_symbols},
             })
