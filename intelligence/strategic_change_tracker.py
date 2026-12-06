@@ -32,7 +32,7 @@ from database.project_scope import PROJECT_SCOPE_ID, get_project_symbols
 # 1. CONFIGURATION
 # ---------------------------------------------------------
 
-ANALYSIS_VERSION = "1.3.0"
+ANALYSIS_VERSION = "1.4.0"
 REPORT_TYPE = "strategic_change_tracker"
 
 MAX_EVIDENCE_PER_PERIOD = 6
@@ -1098,7 +1098,7 @@ def evaluate_page_region(
             "passage_details": selected_excerpts,
 
             "extraction_engine": "PyMuPDF",
-            "evidence_method": "layout_aware_context_windows_v1.3",
+            "evidence_method": "layout_aware_context_windows_v1.4",
         }
 
     return results
@@ -1500,6 +1500,7 @@ def build_report(
     return {
         "report_type": REPORT_TYPE,
         "analysis_version": ANALYSIS_VERSION,
+        "scope": PROJECT_SCOPE_ID,
         "company_symbol": (
             current_report.get("company_symbol")
             or previous_report.get("company_symbol")
