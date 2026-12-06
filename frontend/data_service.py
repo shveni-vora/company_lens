@@ -405,12 +405,12 @@ def get_evidence_graph_report(db):
     report = get_latest_report(
         db, "evidence_graph",
         required_status="completed",
-        analysis_version="1.2.0",
+        analysis_version="1.1.0",
     )
     if report is not None and report.get("project_scope", {}).get("registered_company_count") == len(get_project_symbols(db)):
         return report
 
-    # Generate the graph from existing source coverage and validated evidence.
+    # Generate the graph from existing validated/accepted evidence only.
     from intelligence.evidence_graph import generate_evidence_graph
     return generate_evidence_graph(db=db, persist=False)
 
