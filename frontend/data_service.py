@@ -351,7 +351,7 @@ def get_scorecard_report(db):
     report = get_latest_report(
         db, "company_intelligence_scorecard",
         required_status="completed",
-        analysis_version="1.2.0",
+        analysis_version="1.3.0",
     )
     expected = len(get_project_symbols(db))
     if report is not None and len(report.get("scorecards", [])) == expected:
