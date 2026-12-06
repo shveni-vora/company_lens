@@ -63,7 +63,7 @@ The overall weighted score is published only when all four component scores are 
 
 Shows validated evidence for the selected company, including metric, period, value, unit, consolidation basis, source excerpt, document hash, URL, PDF page reference and printed page when recorded.
 
-The Evidence Graph represents documented relationships between companies, metrics, strategic themes, anomaly findings and source documents. Edges represent traceable associations, not causation.
+The Evidence Graph always represents all 57 cohort companies. It adds source-document nodes from filing records, per-document extracted-page archive nodes from persisted page records, and page-reference nodes where validated financial or strategic evidence cites a specific PDF page. Financial, strategic and anomaly evidence is included only when its source and validation requirements are met. Edges represent traceable associations, not causation.
 
 ### 9. AI Research workspace
 
