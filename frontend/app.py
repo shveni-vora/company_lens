@@ -1332,12 +1332,62 @@ def render_strategic_intelligence(db, symbol):
         "Change the selection using the Active Company control in the sidebar."
     )
 
-    report = get_strategic_report(db, symbol)
+    preview_key = f"strategic_preview_report_{symbol}"
+    preview_error_key = f"strategic_preview_error_{symbol}"
+
+    if symbol and st.button(
+        "Run read-only strategic analysis preview",
+        key=f"run_strategic_preview_{symbol}",
+        type="primary",
+        help="Analyze this company's locally available, hash-verified annual-report PDFs without writing reports to MongoDB.",
+    ):
+        with st.spinner(f"Analyzing annual reports for {symbol}..."):
+            try:
+                from intelligence.strategic_change_tracker import run_strategic_change_tracker
+
+                preview_result = run_strategic_change_tracker(
+                    company_symbol=symbol,
+                    db=db,
+                    persist=False,
+                )
+                company_results = preview_result.get("company_results", [])
+                company_result = next(
+                    (
+                        item for item in company_results
+                        if item.get("company_symbol") == symbol
+                    ),
+                    {},
+                )
+                preview_reports = company_result.get("reports", [])
+                if preview_reports:
+                    st.session_state[preview_key] = preview_reports[-1]
+                    st.session_state.pop(preview_error_key, None)
+                else:
+                    st.session_state.pop(preview_key, None)
+                    st.session_state[preview_error_key] = (
+                        company_result.get("reason")
+                        or "No comparable annual-report pair was available."
+                    )
+            except Exception as error:
+                st.session_state.pop(preview_key, None)
+                st.session_state[preview_error_key] = (
+                    f"{type(error).__name__}: {error}"
+                )
+
+    preview_error = st.session_state.get(preview_error_key)
+    if preview_error:
+        st.warning(f"Strategic preview could not produce a report: {preview_error}")
+
+    report = (
+        st.session_state.get(preview_key)
+        or get_strategic_report(db, symbol)
+    )
 
     if not report:
         coverage = get_strategic_coverage(db, symbol) if symbol else {}
         st.info(
             "No completed Strategic Change Tracker report is stored for this company. "
+            "Use the read-only preview above to test the available annual-report pair. "
             "No strategic findings are fabricated from registry or filing metadata."
         )
         c1, c2, c3, c4 = st.columns(4)
