@@ -3,6 +3,7 @@ import unittest
 from intelligence.cross_company_opportunity_radar import (
     build_radar_opportunities,
     deduplicate_evidence,
+    extract_report_evidence,
 )
 
 
@@ -50,6 +51,56 @@ class OpportunityRadarAggregationTests(unittest.TestCase):
             "insufficient_company_coverage",
         )
         self.assertIsNone(opportunities[0]["priority_score"])
+
+    def test_extraction_rejects_untraceable_or_mismatched_source_evidence(self):
+        report = {
+            "company_symbol": "ABB",
+            "analysis_version": "1.3.0",
+            "previous_period": "2023-24",
+            "current_period": "2024-25",
+            "findings": [{
+                "category": "business_expansion",
+                "previous_evidence": [],
+                "current_evidence": [
+                    {
+                        "company_symbol": "ABB",
+                        "document_url": "https://example.test/abb.pdf",
+                        "document_sha256": "a" * 64,
+                        "pdf_page_number": 10,
+                        "source_excerpts": ["A traceable expansion passage."],
+                    },
+                    {
+                        "company_symbol": "BEL",
+                        "document_url": "https://example.test/bel.pdf",
+                        "document_sha256": "b" * 64,
+                        "pdf_page_number": 11,
+                        "source_excerpts": ["Mismatched company identity."],
+                    },
+                    {
+                        "company_symbol": "ABB",
+                        "document_url": "https://example.test/abb-no-page.pdf",
+                        "document_sha256": "c" * 64,
+                        "source_excerpts": ["Missing page reference."],
+                    },
+                    {
+                        "company_symbol": "ABB",
+                        "document_url": "https://example.test/abb-no-excerpt.pdf",
+                        "document_sha256": "d" * 64,
+                        "pdf_page_number": 12,
+                        "source_excerpts": [],
+                    },
+                ],
+            }],
+        }
+
+        extracted = extract_report_evidence(report)
+
+        self.assertEqual(len(extracted), 1)
+        self.assertEqual(extracted[0]["company_symbol"], "ABB")
+        self.assertEqual(
+            extracted[0]["source_excerpt"],
+            "A traceable expansion passage.",
+        )
 
     def test_evidence_deduplication_uses_company_theme_document_page_excerpt(self):
         item = evidence("ABB", "business_expansion", 10, "Expansion plan")
