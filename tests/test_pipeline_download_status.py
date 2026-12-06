@@ -108,5 +108,20 @@ class CompanyDownloadStatusTests(unittest.TestCase):
         )
 
 
+class CompletePageArchiveTests(unittest.TestCase):
+    def test_complete_contiguous_page_archive_is_accepted(self):
+        from pipeline.nifty100_batch_pipeline import is_complete_page_archive
+
+        self.assertTrue(is_complete_page_archive([1, 2, 3], 3))
+
+    def test_partial_duplicate_and_unknown_page_archives_are_rejected(self):
+        from pipeline.nifty100_batch_pipeline import is_complete_page_archive
+
+        self.assertFalse(is_complete_page_archive([1, 2], 3))
+        self.assertFalse(is_complete_page_archive([1, 2, 2], 3))
+        self.assertFalse(is_complete_page_archive([], 0))
+        self.assertFalse(is_complete_page_archive([1, 2], None))
+
+
 if __name__ == "__main__":
     unittest.main()
