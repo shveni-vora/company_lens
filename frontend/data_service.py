@@ -337,7 +337,7 @@ def get_opportunity_report(db):
     report = get_latest_report(
         db, "cross_company_opportunity_radar",
         required_status="completed",
-        analysis_version="1.0.0",
+        analysis_version="1.1.0",
     )
     if report is not None and report.get("project_scope", {}).get("registered_company_count") == len(get_project_symbols(db)):
         return report
@@ -351,9 +351,9 @@ def get_scorecard_report(db):
     report = get_latest_report(
         db, "company_intelligence_scorecard",
         required_status="completed",
-        analysis_version="1.1.0",
+        analysis_version="1.2.0",
     )
-    expected = len(get_project_symbols(db))
+    expected = len(get_project_symbols(db)
     if report is not None and len(report.get("scorecards", [])) == expected:
         return report
 
