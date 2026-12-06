@@ -8,7 +8,7 @@ from database.mongodb import connect_to_mongodb
 from database.project_scope import PROJECT_SCOPE_ID, get_project_companies
 
 
-ANALYSIS_VERSION = "1.1.0"
+ANALYSIS_VERSION = "1.2.0"
 REPORT_TYPE = "evidence_graph"
 
 
