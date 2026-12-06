@@ -16,7 +16,7 @@ Summarises the 57-company cohort, filing lifecycle, extracted page archive, rese
 
 Shows each cohort company's symbol, source industry label, broad sector classification, pipeline stages and filing history. The industry label comes from the constituent registry. The displayed broad sector is derived from the industry label when a reliable stored sector is absent; an unmapped industry is explicitly labelled rather than silently assigned to a sector.
 
-A missing extraction status is interpreted in context: a downloaded filing with no extraction status is shown as not started; a discovered filing is shown as waiting for download; missing page counts are not displayed as if they were known.
+A filing is shown as downloaded only when its per-filing status, SHA-256 metadata and local PDF path are present and the file exists. Company download completion requires every selected target filing to be downloaded or integrity-verified as an existing PDF; companies with no selected targets are labelled separately. Extracted page counts are read from persisted page records, not stale filing metadata. A completed extraction label is cross-checked against those page records.
 
 ### 3. Financial Intelligence
 
@@ -119,8 +119,9 @@ The dashboard can build the following portfolio reports in memory when a current
 - Opportunity Radar aggregates accepted, scope-tagged Strategic Change Tracker v1.4.0 reports.
 - Company Intelligence Scorecard builds one status row for every registered
   cohort company and leaves unavailable component/overall scores unset.
-- Evidence Explorer builds the graph from validated consolidated financial
-  records, accepted strategic reports and anomaly findings.
+- Evidence Explorer builds the graph from all 57 cohort companies, source
+  filing records, extracted-page archive coverage, validated consolidated
+  financial records, accepted strategic reports and anomaly findings.
 - Financial Intelligence and Anomaly Detection can derive their current
   analysis from validated records without persisting a report.
 
