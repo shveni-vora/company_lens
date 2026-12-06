@@ -635,16 +635,24 @@ def run_company_strategic_analysis(symbol):
 
 
 def count_company_pipeline_records(db, symbol):
-    filings = db.filings.find({"company_symbol": symbol})
     total = db.filings.count_documents({"company_symbol": symbol})
     downloaded = db.filings.count_documents({
         "company_symbol": symbol,
         "document_status": "downloaded",
+        "local_path": {"$type": "string", "$ne": ""},
+        "sha256": {"$type": "string", "$ne": ""},
     })
-    extracted = db.filings.count_documents({
-        "company_symbol": symbol,
-        "extraction_status": "completed",
-    })
+
+    # Persisted page records are the source of truth for extraction coverage.
+    extracted_hashes = {
+        value for value in db.document_pages.distinct(
+            "document_sha256",
+            {"company_symbol": symbol},
+        )
+        if value
+    }
+    extracted = len(extracted_hashes)
+
     failed_downloads = db.filings.count_documents({
         "company_symbol": symbol,
         "document_status": "download_failed",
@@ -653,11 +661,21 @@ def count_company_pipeline_records(db, symbol):
         "company_symbol": symbol,
         "extraction_status": "failed",
     })
-    annual_reports_extracted = db.filings.count_documents({
-        "company_symbol": symbol,
-        "filing_type": "annual_report",
-        "extraction_status": "completed",
-    })
+
+    annual_hashes = {
+        filing.get("sha256")
+        for filing in db.filings.find(
+            {
+                "company_symbol": symbol,
+                "filing_type": "annual_report",
+                "sha256": {"$type": "string", "$ne": ""},
+            },
+            {"_id": 0, "sha256": 1},
+        )
+        if filing.get("sha256")
+    }
+    annual_reports_extracted = len(annual_hashes.intersection(extracted_hashes))
+
     return {
         "registered_filings": total,
         "downloaded_filings": downloaded,
