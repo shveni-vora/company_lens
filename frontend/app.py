@@ -750,7 +750,11 @@ def render_company_explorer(db):
         elif verified_downloads:
             download_label = "Partial"
         elif failed_downloads:
-            download_label = "Failed"
+            download_label = (
+                "Failed"
+                if len(failed_downloads) == len(target_filings)
+                else "Partial"
+            )
         else:
             download_label = "Pending"
 
