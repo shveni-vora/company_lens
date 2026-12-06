@@ -67,7 +67,7 @@ The Evidence Graph always represents all 57 cohort companies. It adds source-doc
 
 ### 9. AI Research workspace
 
-The AI Research Engine is on hold for this completion phase because paid API credentials are not connected. The existing workspace remains available to inspect persisted research records and session context. It does not claim to generate live AI research answers.
+The AI Research workspace supports evidence-first question answering with the existing offline mock orchestration. Paid live-API research is not enabled. Generated answers are built from stored financial, strategic and anomaly evidence; if MongoDB cannot save a completed answer, it remains visible in the current Streamlit session with a not-saved warning. Session history still requires database persistence.
 
 ### 10. Operations Centre
 
