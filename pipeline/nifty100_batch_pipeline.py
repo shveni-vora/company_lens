@@ -622,16 +622,21 @@ def run_company_extraction(symbol):
 
 
 def run_company_strategic_analysis(symbol):
-    """Run the existing v1.3 tracker when two annual reports are extracted."""
+    """Run the v1.4 tracker for exactly one cohort company."""
     from intelligence import strategic_change_tracker as tracker
 
-    old_symbol = tracker.COMPANY_SYMBOL
-    try:
-        tracker.COMPANY_SYMBOL = symbol
-        tracker.run_strategic_change_tracker()
-        return "completed"
-    finally:
-        tracker.COMPANY_SYMBOL = old_symbol
+    outcome = tracker.run_strategic_change_tracker(
+        company_symbol=symbol,
+        persist=True,
+    )
+    return outcome.get("company_results", [{}])[0].get(
+        "status",
+        "failed",
+    ) if outcome.get("company_results") else (
+        "completed"
+        if outcome.get("companies_completed", 0) > 0
+        else "insufficient_data"
+    )
 
 
 def count_company_pipeline_records(db, symbol):
