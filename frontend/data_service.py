@@ -525,7 +525,12 @@ def get_company_coverage(db):
     downloaded = sorted(
         set(db.filings.distinct(
             "company_symbol",
-            {"company_symbol": {"$in": symbols}, "document_status": "downloaded"},
+            {
+                "company_symbol": {"$in": symbols},
+                "document_status": "downloaded",
+                "local_path": {"$type": "string", "$ne": ""},
+                "sha256": {"$type": "string", "$ne": ""},
+            },
         ))
     )
     # Page records are authoritative evidence that extraction produced output.
@@ -590,6 +595,7 @@ def get_cohort_intelligence_coverage(db):
             "analysis_type": "financial_performance",
             "report_status": "generated",
             "analysis_version": "2.0.0",
+            "scope": PROJECT_SCOPE_ID,
         },
     )
     anomalies = grouped_counts(
@@ -599,6 +605,7 @@ def get_cohort_intelligence_coverage(db):
             "report_type": "financial_anomaly_detection",
             "report_status": "completed",
             "analysis_version": "2.0.0",
+            "scope": PROJECT_SCOPE_ID,
         },
     )
     strategic = grouped_counts(
@@ -608,6 +615,7 @@ def get_cohort_intelligence_coverage(db):
             "report_type": "strategic_change_tracker",
             "report_status": "completed",
             "analysis_version": "1.4.0",
+            "scope": PROJECT_SCOPE_ID,
         },
     )
 
