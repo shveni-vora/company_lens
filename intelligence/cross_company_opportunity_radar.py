@@ -37,9 +37,14 @@ def extract_report_evidence(report):
             evidence_items = finding.get(period_type, [])
 
             for item in evidence_items:
+                raw_excerpts = item.get("source_excerpts", [])
+                if isinstance(raw_excerpts, str):
+                    raw_excerpts = [raw_excerpts]
+                if not isinstance(raw_excerpts, list):
+                    raw_excerpts = []
                 excerpts = [
                     str(value).strip()
-                    for value in item.get("source_excerpts", [])
+                    for value in raw_excerpts
                     if isinstance(value, str) and value.strip()
                 ]
                 document_url = item.get("document_url")
@@ -54,6 +59,7 @@ def extract_report_evidence(report):
                 # category labels or metadata without a page-level citation.
                 if not (
                     company_symbol
+                    and company_symbol == report.get("company_symbol")
                     and document_url
                     and document_hash
                     and page_number is not None
