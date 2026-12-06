@@ -952,25 +952,41 @@ def run_research(question, session_id=None):
                 "created_at": datetime.now(timezone.utc),
             }
 
-            record_id = persist_research_record(
-                db,
-                research_record
-            )
+            record_id = None
+            persistence_error = None
+            try:
+                record_id = persist_research_record(db, research_record)
+            except Exception as error:
+                persistence_error = f"{type(error).__name__}: {error}"
+                print("\\nResearch answer was generated but could not be saved:", persistence_error)
 
-            if session_id:
-                link_research_to_session(
-                    session_id,
-                    research_record,
-                    record_id,
-                )
+            if session_id and record_id is not None:
+                try:
+                    link_research_to_session(
+                        session_id,
+                        research_record,
+                        record_id,
+                    )
+                except Exception as error:
+                    persistence_error = persistence_error or (
+                        f"Session link failed: {type(error).__name__}: {error}"
+                    )
 
-            print("\n" + answer)
-            print("\nResearch record ID:", record_id)
+            print("\\n" + answer)
+            if record_id is not None:
+                print("\\nResearch record ID:", record_id)
+            else:
+                print("\\nResearch persistence: NOT SAVED")
 
             if session_id:
                 print("Session ID:", session_id)
 
-            return
+            return {
+                **research_record,
+                "record_id": str(record_id) if record_id is not None else None,
+                "persistence_status": "saved" if record_id is not None else "not_saved",
+                "persistence_error": persistence_error,
+            }
 
         symbol = company.get("symbol")
 
@@ -1137,21 +1153,29 @@ def run_research(question, session_id=None):
         # Save research result
         # ----------------------------------------------------
 
-        record_id = persist_research_record(
-            db,
-            research_record
-        )
-
-        # ----------------------------------------------------
-        # Link the saved research result to session memory
-        # ----------------------------------------------------
-
-        if session_id:
-            link_research_to_session(
-                session_id=session_id,
-                research_record=research_record,
-                research_record_id=record_id,
+        record_id = None
+        persistence_error = None
+        try:
+            record_id = persist_research_record(db, research_record)
+        except Exception as error:
+            persistence_error = f"{type(error).__name__}: {error}"
+            print(
+                "\\nResearch answer was generated but could not be saved: "
+                + persistence_error
             )
+
+        # Session linking is best-effort and must not hide a generated answer.
+        if session_id and record_id is not None:
+            try:
+                link_research_to_session(
+                    session_id=session_id,
+                    research_record=research_record,
+                    research_record_id=record_id,
+                )
+            except Exception as error:
+                persistence_error = persistence_error or (
+                    f"Session link failed: {type(error).__name__}: {error}"
+                )
 
         # ----------------------------------------------------
         # Display results
@@ -1198,13 +1222,26 @@ def run_research(question, session_id=None):
             print("\nOffline orchestration diagnostic:")
             print(ai_orchestration["output"])
 
-        print("\nResearch record ID:", record_id)
+        if record_id is not None:
+            print("\\nResearch record ID:", record_id)
+        else:
+            print("\\nResearch persistence: NOT SAVED")
 
         if session_id:
             print("Session ID:", session_id)
-            print("Research reference linked to session memory.")
+            if record_id is not None and persistence_error is None:
+                print("Research reference linked to session memory.")
 
-        print("\n========== RESEARCH COMPLETED ==========")
+        if persistence_error:
+            print("Persistence warning:", persistence_error)
+
+        print("\\n========== RESEARCH COMPLETED ==========")
+        return {
+            **research_record,
+            "record_id": str(record_id) if record_id is not None else None,
+            "persistence_status": "saved" if record_id is not None else "not_saved",
+            "persistence_error": persistence_error,
+        }
 
     finally:
         client.close()
