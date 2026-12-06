@@ -411,21 +411,6 @@ def build_company_scorecard(
 ):
     symbol = company.get("symbol")
 
-    if not financial_records:
-        return {
-            "company_symbol": symbol,
-            "company_name": company.get("company_name")
-            or company.get("name"),
-            "status": "insufficient_data",
-            "overall_score": None,
-            "components": {},
-            "limitations": [
-                "No validated financial records are available.",
-                "The company has not yet completed the required "
-                "intelligence-processing pipeline.",
-            ],
-        }
-
     financial_score, financial_details = calculate_financial_score(
         performance_report,
         financial_records
@@ -489,7 +474,11 @@ def build_company_scorecard(
         status = "scored"
     else:
         overall_score = None
-        status = "partial_data"
+        status = (
+            "partial_data"
+            if available_components
+            else "insufficient_data"
+        )
 
     return {
         "company_symbol": symbol,
