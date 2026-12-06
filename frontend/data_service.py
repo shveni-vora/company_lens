@@ -22,6 +22,15 @@ def get_database_connection():
     return connect_to_mongodb()
 
 
+def _local_file_exists(path_value):
+    if not isinstance(path_value, str) or not path_value.strip():
+        return False
+    try:
+        return Path(path_value).is_file()
+    except (OSError, TypeError, ValueError):
+        return False
+
+
 def safe_count(collection, query=None):
     """Count matching records without disguising database errors as zero."""
     return collection.count_documents(query or {})
@@ -565,7 +574,7 @@ def get_company_coverage(db):
         record["company_symbol"]
         for record in downloaded_records
         if record.get("company_symbol")
-        and Path(record["local_path"]).is_file()
+        and _local_file_exists(record.get("local_path"))
     })
     # Page records are authoritative evidence that extraction produced output.
     # Filing status can be stale or unset after successful page extraction.
