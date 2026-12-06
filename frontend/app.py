@@ -480,27 +480,47 @@ def display_profitability_indicators(profitability):
 
 
 def get_selected_company(db):
-    """Select one of the frozen 57 cohort companies for company-level work."""
+    """Select a company by its unique symbol from the frozen 57-company cohort."""
     companies = [
         item for item in get_companies(db)
-        if item.get("symbol")
+        if isinstance(item.get("symbol"), str) and item["symbol"].strip()
     ]
-    if not companies:
-        st.warning("No registered companies from the configured 57-company cohort were found.")
+    companies_by_symbol = {
+        item["symbol"]: item for item in companies
+    }
+    symbols = [item["symbol"] for item in companies]
+
+    if not symbols:
+        st.warning(
+            "No registered companies from the configured 57-company cohort were found. "
+            "Check the MongoDB registry and project-scope configuration."
+        )
         return None
 
-    labels = {
-        f"{item.get('company_name', 'Unknown')} ({item['symbol']})": item["symbol"]
-        for item in companies
-    }
-    selected_label = st.selectbox(
+    if len(symbols) != 57:
+        st.warning(
+            f"Company selector loaded {len(symbols)} of the expected 57 project companies. "
+            "The missing registry entries are not being silently substituted."
+        )
+
+    def company_label(symbol):
+        item = companies_by_symbol[symbol]
+        return f'{item.get("company_name") or symbol} ({symbol})'
+
+    # Store the symbol, not the display label, so duplicate/renamed company
+    # names cannot collapse options or invalidate the selected value.
+    current = st.session_state.get("global_company_selector")
+    if current not in symbols:
+        current = symbols[0]
+
+    return st.selectbox(
         "Active company",
-        list(labels.keys()),
-        index=0,
+        options=symbols,
+        index=symbols.index(current),
+        format_func=company_label,
         key="global_company_selector",
-        help="This selection scopes company-level modules and the live source-data workspace to one of the 57 project companies.",
+        help="Choose any registered member of the frozen 57-company project cohort.",
     )
-    return labels[selected_label]
 
 
 # =========================================================
@@ -2069,77 +2089,63 @@ def render_live_data_workspace(db, symbol=None):
         )
 
 def main():
-    with st.sidebar:
-        render_brand()
-
-        st.markdown(
-            '<div class="cl-eyebrow">WORKSPACE</div>',
-            unsafe_allow_html=True,
-        )
-
-        selected_page = st.radio(
-            "Navigation",
-            PAGES,
-            label_visibility="collapsed",
-        )
-
-        st.markdown("---")
-
-        if st.button("Refresh dashboard", use_container_width=True):
-            st.rerun()
-
-        st.markdown("---")
-        st.caption("COMPANY LENS")
-        st.caption(f"Version {APP_VERSION}")
-        st.caption("MongoDB-backed intelligence")
-
     client = None
 
     try:
+        # Connect before building the sidebar so the company selector can be
+        # placed at the top, where it is visible without scrolling past nav.
         client, db = get_database_connection()
 
-        symbol = None
-
-        if selected_page not in {"Overview", "Company Explorer"}:
-            with st.sidebar:
-                st.markdown(
-                    '<div class="cl-eyebrow">ACTIVE COMPANY</div>',
-                    unsafe_allow_html=True,
-                )
-                symbol = get_selected_company(db)
-                st.caption(
-                "All company modules use this selection. Opportunity Radar retains peer context, "
-                "while Operations Centre also preserves the full-cohort coverage view."
+        with st.sidebar:
+            render_brand()
+            st.markdown(
+                '<div class="cl-eyebrow">ACTIVE COMPANY</div>',
+                unsafe_allow_html=True,
             )
+            symbol = get_selected_company(db)
+            st.caption(
+                "This selection scopes all company-level intelligence modules."
+            )
+
+            st.markdown("---")
+            st.markdown(
+                '<div class="cl-eyebrow">WORKSPACE</div>',
+                unsafe_allow_html=True,
+            )
+            selected_page = st.radio(
+                "Navigation",
+                PAGES,
+                label_visibility="collapsed",
+            )
+
+            st.markdown("---")
+            if st.button("Refresh dashboard", use_container_width=True):
+                st.rerun()
+
+            st.markdown("---")
+            st.caption("COMPANY LENS")
+            st.caption(f"Version {APP_VERSION}")
+            st.caption("MongoDB-backed intelligence")
 
         try:
             if selected_page == "Overview":
                 render_overview(db)
-
             elif selected_page == "Company Explorer":
                 render_company_explorer(db)
-
             elif selected_page == "Financial Intelligence":
                 render_financial_intelligence(db, symbol)
-
             elif selected_page == "Anomaly Detection":
                 render_anomaly_detection(db, symbol)
-
             elif selected_page == "Strategic Intelligence":
                 render_strategic_intelligence(db, symbol)
-
             elif selected_page == "Opportunity Radar":
                 render_opportunity_radar(db, symbol)
-
             elif selected_page == "Intelligence Scorecard":
                 render_scorecard(db, symbol)
-
             elif selected_page == "Evidence Explorer":
                 render_evidence_explorer(db, symbol)
-
             elif selected_page == "AI Research":
                 render_ai_research(db, symbol)
-
             elif selected_page == "Operations Centre":
                 render_operations(db, symbol)
 
