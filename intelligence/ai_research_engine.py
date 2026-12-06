@@ -738,9 +738,20 @@ def resolve_research_company(
             "company_symbol": None,
         }
 
-    memory_resolution = resolve_company_context(
-        session_id=session_id
-    )
+    try:
+        memory_resolution = resolve_company_context(
+            session_id=session_id
+        )
+    except Exception as error:
+        # Session storage is optional context. A missing or temporarily
+        # unwritable session must not prevent an explicitly company-scoped
+        # research request from being answered.
+        return None, {
+            "resolved": False,
+            "resolution_source": "session_unavailable",
+            "company_symbol": None,
+            "session_error": f"{type(error).__name__}: {error}",
+        }
 
     if not memory_resolution.get("resolved"):
         return None, memory_resolution
@@ -871,56 +882,65 @@ def run_research(question, session_id=None):
         # ----------------------------------------------------
 
         session_context = None
+        session_memory_error = None
 
         if session_id:
-
-            session_context = get_session_context(
-                session_id=session_id
-            )
-
-            if not company:
-                # Preserve the unresolved question in session
-                # history without inventing a company.
-                add_user_question(
-                    session_id=session_id,
-                    question=question,
-                    topics=(
-                        topics.get("metrics", [])
-                        + topics.get("strategic_categories", [])
-                    ),
+            try:
+                session_context = get_session_context(
+                    session_id=session_id
+                )
+            except Exception as error:
+                session_memory_error = (
+                    f"{type(error).__name__}: {error}"
                 )
 
-            else:
-                # Only update the company context when the
-                # current question explicitly names a company.
-                explicitly_named = identify_company(
-                    question,
-                    companies
-                )
+            try:
+                if not company:
+                    # Preserve the unresolved question when session storage
+                    # is available, without inventing a company.
+                    add_user_question(
+                        session_id=session_id,
+                        question=question,
+                        topics=(
+                            topics.get("metrics", [])
+                            + topics.get("strategic_categories", [])
+                        ),
+                    )
+                else:
+                    # Only update company context when the current question
+                    # explicitly names a company.
+                    explicitly_named = identify_company(
+                        question,
+                        companies
+                    )
 
-                add_user_question(
-                    session_id=session_id,
-                    question=question,
-                    company_symbol=(
-                        explicitly_named.get("symbol")
-                        if explicitly_named
-                        else None
-                    ),
-                    company_name=(
-                        explicitly_named.get("company_name")
-                        or explicitly_named.get("name")
-                        if explicitly_named
-                        else None
-                    ),
-                    topics=(
-                        topics.get("metrics", [])
-                        + topics.get("strategic_categories", [])
-                        + (
-                            ["anomalies"]
-                            if topics.get("anomalies")
-                            else []
-                        )
-                    ),
+                    add_user_question(
+                        session_id=session_id,
+                        question=question,
+                        company_symbol=(
+                            explicitly_named.get("symbol")
+                            if explicitly_named
+                            else None
+                        ),
+                        company_name=(
+                            explicitly_named.get("company_name")
+                            or explicitly_named.get("name")
+                            if explicitly_named
+                            else None
+                        ),
+                        topics=(
+                            topics.get("metrics", [])
+                            + topics.get("strategic_categories", [])
+                            + (
+                                ["anomalies"]
+                                if topics.get("anomalies")
+                                else []
+                            )
+                        ),
+                    )
+            except Exception as error:
+                session_memory_error = session_memory_error or (
+                    f"{type(error).__name__}: {error}"
                 )
 
         # ----------------------------------------------------
@@ -1153,6 +1173,7 @@ def run_research(question, session_id=None):
                 if session_context
                 else None
             ),
+            "session_memory_error": session_memory_error,
             "status": status,
             "created_at": datetime.now(timezone.utc),
         }
