@@ -218,18 +218,30 @@ def run_extraction_pipeline():
                 failed += 1
                 continue
 
-            stored_page_count = db.document_pages.count_documents({
-                "company_symbol": COMPANY_SYMBOL,
-                "document_sha256": document_hash,
-            })
+            stored_page_numbers = db.document_pages.distinct(
+                "page_number",
+                {
+                    "company_symbol": COMPANY_SYMBOL,
+                    "document_sha256": document_hash,
+                },
+            )
+            stored_page_count = len(stored_page_numbers)
             expected_page_count = filing.get("page_count")
+            stored_archive_valid = False
+            if expected_page_count is not None and stored_page_count > 0:
+                try:
+                    validate_persisted_page_numbers(
+                        stored_page_numbers,
+                        expected_page_count,
+                    )
+                    stored_archive_valid = True
+                except RuntimeError:
+                    stored_archive_valid = False
 
             if (
                 filing.get("extraction_sha256") == document_hash
                 and filing.get("extraction_status") in ("completed", "needs_ocr")
-                and expected_page_count is not None
-                and stored_page_count == expected_page_count
-                and stored_page_count > 0
+                and stored_archive_valid
             ):
                 print(f"SKIPPED: {filing['filing_title']}")
                 skipped += 1
