@@ -116,7 +116,7 @@ the frozen 57-company cohort and rejects out-of-scope symbols.
 The dashboard can build the following portfolio reports in memory when a current
 57-company report is not already stored:
 
-- Opportunity Radar aggregates accepted Strategic Change Tracker v1.3.0 reports.
+- Opportunity Radar aggregates accepted, scope-tagged Strategic Change Tracker v1.4.0 reports.
 - Company Intelligence Scorecard builds one status row for every registered
   cohort company and leaves unavailable component/overall scores unset.
 - Evidence Explorer builds the graph from validated consolidated financial
@@ -132,8 +132,7 @@ and 57-company scope are current.
 Strategic Change Tracker findings are not synthesized from registry metadata.
 If a company has no accepted strategic report, the workspace displays its
 annual-report extraction and report coverage rather than inventing findings.
-The AI Research workspace remains a persisted-record viewer while paid API
-research is on hold.
+The AI Research workspace supports evidence-first retrieval and offline mock orchestration. Paid live-API research remains disabled; session-only answer retention is used when result persistence fails.
 
 A registered cohort member is not automatically a processed company. All
 portfolio reports use the frozen 57-company denominator, while scores and
