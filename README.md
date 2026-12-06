@@ -40,7 +40,7 @@ It combines financial statement analysis, strategic change detection, evidence m
 - Management outlook and recurring-theme analysis.
 
 ### 5. Evidence Intelligence
-- Evidence graph with company, financial, strategic and source-document relationships.
+- Evidence graph with all 57 cohort companies, source-document coverage, extracted-page archives, and page-linked financial and strategic evidence.
 - Source traceability.
 - Research quality evaluation.
 - Evidence-backed research retrieval.
@@ -192,7 +192,7 @@ This refresh does not rerun filing discovery, downloads or PDF page extraction. 
 - Opportunity priority scores are heuristic prioritisation indicators, not probabilities.
 - Financial anomaly findings are screening signals, not proof of misconduct.
 - The dashboard remains Streamlit-based and is intended for local execution.
-- The AI Research Engine is on hold for this completion phase. The existing research workspace remains available for viewing persisted records; live paid-API research is not enabled.
+- AI Research uses evidence-first retrieval and the existing offline mock orchestration. Paid live-API research is not enabled. Generated answers remain visible in the current Streamlit session if MongoDB cannot save the research record; session persistence still requires database write access.
 
 ### Data and operational limitations
 
