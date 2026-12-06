@@ -668,6 +668,28 @@ def count_company_pipeline_records(db, symbol):
     }
 
 
+def classify_company_download_status(summary):
+    """Classify the company download stage from verified document outcomes.
+
+    A zero-target run is never reported as completed. A skipped document is
+    counted as successful only because the downloader verifies the existing
+    PDF signature, file size and SHA-256 before returning that outcome.
+    """
+    target = int(summary.get("target_documents", 0) or 0)
+    downloaded = int(summary.get("downloaded", 0) or 0)
+    skipped = int(summary.get("skipped", 0) or 0)
+    failed = int(summary.get("failed", 0) or 0)
+    successful = downloaded + skipped
+
+    if target <= 0:
+        return "no_target_documents"
+    if successful == target and failed == 0:
+        return "completed"
+    if successful > 0:
+        return "partial"
+    return "failed"
+
+
 def run_batch_pipeline(
     limit=None,
     discovery_only=False,
@@ -755,10 +777,8 @@ def run_batch_pipeline(
 
             try:
                 download_summary = run_company_download(symbol)
-                download_status = (
-                    "completed"
-                    if download_summary.get("failed", 0) == 0
-                    else "partial"
+                download_status = classify_company_download_status(
+                    download_summary
                 )
                 download_results.append({
                     "company_symbol": symbol,
