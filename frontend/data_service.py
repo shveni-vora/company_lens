@@ -216,19 +216,37 @@ def get_strategic_report(db, symbol):
 def get_strategic_coverage(db, symbol):
     """Explain strategic-report coverage without inventing findings."""
     symbols = get_project_symbols(db)
-    annual_query = {
-        "company_symbol": symbol,
-        "filing_type": "annual_report",
-        "extraction_status": "completed",
-    }
+    annual_reports = list(
+        db.filings.find(
+            {
+                "company_symbol": symbol,
+                "filing_type": "annual_report",
+                "extraction_status": "completed",
+                "sha256": {"$type": "string", "$ne": ""},
+            },
+            {"_id": 0, "sha256": 1},
+        )
+    )
+    extracted_annual_reports = sum(
+        1 for filing in annual_reports
+        if safe_count(
+            db.document_pages,
+            {
+                "company_symbol": symbol,
+                "document_sha256": filing["sha256"],
+            },
+        ) > 0
+    )
     report_query = {
         "company_symbol": symbol,
         "report_type": "strategic_change_tracker",
         "report_status": "completed",
+        "analysis_version": "1.4.0",
+        "scope": PROJECT_SCOPE_ID,
     }
     return {
         "cohort_companies": len(symbols),
-        "company_annual_reports_extracted": safe_count(db.filings, annual_query),
+        "company_annual_reports_extracted": extracted_annual_reports,
         "company_strategic_reports": safe_count(db.intelligence_reports, report_query),
         "cohort_strategic_reports": safe_count(
             db.intelligence_reports,
@@ -236,6 +254,8 @@ def get_strategic_coverage(db, symbol):
                 "company_symbol": {"$in": symbols},
                 "report_type": "strategic_change_tracker",
                 "report_status": "completed",
+                "analysis_version": "1.4.0",
+                "scope": PROJECT_SCOPE_ID,
             },
         ),
     }
