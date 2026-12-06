@@ -5,7 +5,7 @@ from database.mongodb import connect_to_mongodb
 from database.project_scope import PROJECT_SCOPE_ID, get_project_companies
 
 
-ANALYSIS_VERSION = "1.1.0"
+ANALYSIS_VERSION = "1.2.0"
 REPORT_TYPE = "company_intelligence_scorecard"
 
 WEIGHTS = {
@@ -550,6 +550,9 @@ def generate_company_intelligence_scorecard(db=None, persist=True):
         performance_reports = list(
             db["intelligence_reports"].find({
                 "analysis_type": "financial_performance",
+                "analysis_version": "2.0.0",
+                "scope": PROJECT_SCOPE_ID,
+                "report_status": "generated",
                 "company_symbol": {"$in": project_symbols},
             }).sort("generated_at", -1)
         )
@@ -557,6 +560,9 @@ def generate_company_intelligence_scorecard(db=None, persist=True):
         anomaly_reports = list(
             db["intelligence_reports"].find({
                 "report_type": "financial_anomaly_detection",
+                "analysis_version": "2.0.0",
+                "scope": PROJECT_SCOPE_ID,
+                "report_status": "completed",
                 "company_symbol": {"$in": project_symbols},
             }).sort("generated_at", -1)
         )
