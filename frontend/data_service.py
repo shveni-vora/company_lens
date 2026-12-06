@@ -36,6 +36,17 @@ def safe_count(collection, query=None):
     return collection.count_documents(query or {})
 
 
+def has_complete_page_archive(page_numbers, expected_page_count):
+    """Check that persisted PDF pages form a complete 1-based sequence."""
+    if not isinstance(expected_page_count, int) or expected_page_count <= 0:
+        return False
+    try:
+        actual = sorted(int(number) for number in page_numbers if number is not None)
+    except (TypeError, ValueError):
+        return False
+    return actual == list(range(1, expected_page_count + 1))
+
+
 def _scope_query(db, field="company_symbol"):
     return {field: {"$in": get_project_symbols(db)}}
 
@@ -239,23 +250,25 @@ def get_strategic_coverage(db, symbol):
                 "filing_type": "annual_report",
                 "extraction_status": "completed",
                 "sha256": {"$type": "string", "$ne": ""},
+                "page_count": {"$type": "number", "$gt": 0},
             },
-            {"_id": 0, "sha256": 1},
+            {"_id": 0, "sha256": 1, "page_count": 1},
         )
     )
-    annual_document_hashes = {
-        filing["sha256"] for filing in annual_reports if filing.get("sha256")
-    }
-    extracted_annual_reports = sum(
-        1 for document_hash in annual_document_hashes
-        if safe_count(
-            db.document_pages,
+    complete_annual_hashes = set()
+    for filing in annual_reports:
+        document_hash = filing.get("sha256")
+        expected_pages = filing.get("page_count")
+        page_numbers = db.document_pages.distinct(
+            "page_number",
             {
                 "company_symbol": symbol,
                 "document_sha256": document_hash,
             },
-        ) > 0
-    )
+        )
+        if has_complete_page_archive(page_numbers, expected_pages):
+            complete_annual_hashes.add(document_hash)
+    extracted_annual_reports = len(complete_annual_hashes)
     report_query = {
         "company_symbol": symbol,
         "report_type": "strategic_change_tracker",
