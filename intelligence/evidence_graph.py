@@ -734,7 +734,7 @@ def generate_evidence_graph(db=None, persist=True):
                 "All registered cohort companies are represented; source coverage depends on available filing and page records.",
                 "Only validated consolidated financial records are included.",
                 "Strategic evidence inherits the limitations of "
-                "Strategic Change Tracker v1.3.0.",
+                "Strategic Change Tracker v1.4.0.",
                 "Graph relationships represent documented associations, "
                 "not proof of causation.",
                 "Current coverage is limited to available source records.",
