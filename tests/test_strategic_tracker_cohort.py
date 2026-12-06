@@ -4,6 +4,30 @@ from intelligence.strategic_change_tracker import build_report
 
 
 class StrategicTrackerCohortTests(unittest.TestCase):
+    def test_tracker_runs_for_only_the_requested_company(self):
+        from unittest.mock import patch
+
+        from pipeline.nifty100_batch_pipeline import run_company_strategic_analysis
+
+        expected = {
+            "company_results": [{
+                "company_symbol": "ABB",
+                "status": "completed",
+            }],
+            "companies_completed": 1,
+        }
+        with patch(
+            "intelligence.strategic_change_tracker.run_strategic_change_tracker",
+            return_value=expected,
+        ) as tracker:
+            status = run_company_strategic_analysis("ABB")
+
+        tracker.assert_called_once_with(
+            company_symbol="ABB",
+            persist=True,
+        )
+        self.assertEqual(status, "completed")
+
     def test_comparison_report_uses_source_company_symbol(self):
         previous = {
             "company_symbol": "ABB",
