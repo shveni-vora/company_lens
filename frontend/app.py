@@ -590,6 +590,89 @@ def render_overview(db):
         "Discover corporate developments, examine financial signals and trace every insight back to its source.",
     )
 
+    # Separate implementation completeness from live data coverage. A module
+    # can be implemented while a company's source data is still unavailable
+    # or awaiting validation; the dashboard must communicate both honestly.
+    module_register = [
+        {
+            "Module": "Company Selector",
+            "Implementation": "Implemented",
+            "Operational scope": "Frozen 57-company cohort; shared active-company context.",
+            "Data dependency / limitation": "Requires all 57 cohort registry entries.",
+        },
+        {
+            "Module": "Company Explorer",
+            "Implementation": "Implemented",
+            "Operational scope": "Company directory, filing history and document lifecycle coverage.",
+            "Data dependency / limitation": "Filing discovery, PDF download and complete page extraction are source-dependent.",
+        },
+        {
+            "Module": "Financial Intelligence",
+            "Implementation": "Implemented",
+            "Operational scope": "PDF-text candidate extraction, source/evidence validation, financial trends and margins.",
+            "Data dependency / limitation": "Trend analysis requires persisted, validated, non-superseded financial metrics.",
+        },
+        {
+            "Module": "Anomaly Detection",
+            "Implementation": "Implemented",
+            "Operational scope": "Deterministic financial screening with source-linked findings.",
+            "Data dependency / limitation": "Evidence-based findings require a generated financial performance report.",
+        },
+        {
+            "Module": "Strategic Intelligence",
+            "Implementation": "Implemented",
+            "Operational scope": "Layout-aware annual-report comparison and page-linked strategic evidence.",
+            "Data dependency / limitation": "At least two completely extracted annual reports are required per company.",
+        },
+        {
+            "Module": "Opportunity Radar",
+            "Implementation": "Implemented",
+            "Operational scope": "Cross-company aggregation of traceable strategic evidence.",
+            "Data dependency / limitation": "A theme qualifies only with source evidence from at least two companies.",
+        },
+        {
+            "Module": "Intelligence Scorecard",
+            "Implementation": "Implemented",
+            "Operational scope": "Weighted financial, strategic, risk and evidence-quality components.",
+            "Data dependency / limitation": "Overall score is withheld until all four components are available.",
+        },
+        {
+            "Module": "Evidence Explorer",
+            "Implementation": "Implemented",
+            "Operational scope": "Company, source-document, extracted-page, financial and strategic evidence graph.",
+            "Data dependency / limitation": "Graph coverage reflects persisted source archives and validated evidence.",
+        },
+        {
+            "Module": "AI Research",
+            "Implementation": "Implemented · offline evidence-first",
+            "Operational scope": "Company-scoped retrieval, source-backed answers and session context.",
+            "Data dependency / limitation": "Paid live-AI integration is not enabled; MongoDB write limits can prevent persistence.",
+        },
+    ]
+
+    with st.container(border=True):
+        render_panel_header(
+            "Module implementation register",
+            "All nine core modules have an implemented application workflow. Live data readiness is tracked separately and is never represented as completed merely because code exists.",
+        )
+        register_df = pd.DataFrame(module_register)
+        st.dataframe(
+            register_df,
+            use_container_width=True,
+            hide_index=True,
+            column_config={
+                "Implementation": st.column_config.TextColumn(
+                    "Implementation",
+                    help="Code/workflow implementation status, separate from live data coverage.",
+                ),
+                "Operational scope": st.column_config.TextColumn("Operational scope", width="large"),
+                "Data dependency / limitation": st.column_config.TextColumn(
+                    "Live data dependency / limitation",
+                    width="large",
+                ),
+            },
+        )
+
     cols = st.columns(4)
 
     kpis = [
