@@ -209,7 +209,7 @@ def get_strategic_report(db, symbol):
     return get_latest_report(
         db, "strategic_change_tracker", symbol,
         required_status="completed",
-        analysis_version="1.3.0",
+        analysis_version="1.4.0",
     )
 
 
@@ -607,7 +607,7 @@ def get_cohort_intelligence_coverage(db):
             "company_symbol": {"$in": symbols},
             "report_type": "strategic_change_tracker",
             "report_status": "completed",
-            "analysis_version": "1.3.0",
+            "analysis_version": "1.4.0",
         },
     )
 
