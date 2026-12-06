@@ -1,7 +1,7 @@
 
 """
 Company Lens - Strategic Change Tracker
-Version: 1.3.0
+Version: 1.4.0
 
 Layout-aware analysis of consecutive annual reports.
 
@@ -1671,7 +1671,7 @@ def _run_company_strategic_tracker(db, company_symbol, persist=True):
 
 
 def run_strategic_change_tracker(company_symbol=None, db=None, persist=True):
-    """Run v1.3.0 for one company or the complete frozen 57-company cohort.
+    """Run v1.4.0 for one company or the complete frozen 57-company cohort.
 
     When no symbol is supplied, every registered project company is handled
     independently. A missing PDF or insufficient annual-report history for
