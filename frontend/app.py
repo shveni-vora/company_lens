@@ -827,6 +827,11 @@ def render_financial_intelligence(db, symbol):
             "No validated financial metrics are stored for this company yet. "
             "The counts above reflect persisted records only; extracted PDF pages are not automatically validated financial metrics."
         )
+        st.warning(
+            "The financial trend graph cannot be plotted until numeric metrics are extracted, "
+            "reviewed and stored with validation_status='validated'. The dashboard will not "
+            "substitute page counts, unvalidated parser candidates or another company's figures."
+        )
 
     with st.expander("Run read-only financial extraction preview", expanded=not bool(records)):
         st.write(
