@@ -10,7 +10,7 @@ A company may be registered in the cohort while having incomplete filings, extra
 
 ### 1. Overview
 
-Summarises the 57-company cohort, filing lifecycle, extracted page archive, research records, task ledger and recent activity. Discovery, download and extraction are separate stages. A company counts as having extracted filings when at least one filing has completed extraction.
+Summarises the 57-company cohort, filing lifecycle, extracted page archive, research records, task ledger and recent activity. Discovery, download and extraction are separate stages. A company counts as having extracted filings only when persisted page-level records exist for at least one in-scope filing.
 
 ### 2. Company Explorer
 
