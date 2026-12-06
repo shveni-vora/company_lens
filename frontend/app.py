@@ -783,7 +783,11 @@ def render_company_explorer(db):
             "Extraction": (
                 "completed"
                 if extracted_page_count > 0
-                else pipeline_status.get("extraction_status", "not_started")
+                else (
+                    "no persisted page records"
+                    if pipeline_status.get("extraction_status") == "completed"
+                    else pipeline_status.get("extraction_status", "not_started")
+                )
             ),
             "Strategic": pipeline_status.get("strategic_status", "not_started"),
             "Filings": filing_count,
