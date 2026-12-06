@@ -380,33 +380,64 @@ def display_source_references(references):
             )
 
 
-def filing_extraction_label(filing):
+def filing_download_label(filing):
+    """Describe download state from the per-filing verified metadata."""
+    status = filing.get("document_status")
+    if status == "downloaded":
+        if filing.get("local_path") and filing.get("sha256"):
+            return "Verified PDF"
+        return "Downloaded · metadata incomplete"
+    if status == "download_failed":
+        return "Download failed"
+    try:
+        from pipeline.document_downloader import is_target_filing
+        return (
+            "Awaiting download"
+            if is_target_filing(filing)
+            else "Not selected by download policy"
+        )
+    except Exception:
+        return "Not yet downloaded" if status == "discovered" else "Not recorded"
+
+
+def filing_extraction_label(filing, db=None, symbol=None):
     status = filing.get("extraction_status")
+    if status == "completed" and db is not None:
+        page_count = filing_page_count(db, filing, symbol)
+        return "Completed" if isinstance(page_count, int) and page_count > 0 else "No persisted page records"
     if status:
         return str(status).replace("_", " ").title()
     download = filing.get("document_status")
     if download == "downloaded":
         return "Not started"
     if download == "discovered":
-        return "Waiting for download"
+        return "Waiting for verified download"
     if download == "download_failed":
         return "Blocked by download failure"
     return "Not recorded"
 
 
 def filing_page_count(db, filing, symbol=None):
-    value = filing.get("page_count") or filing.get("pages_extracted")
-    if value is not None:
-        return value
+    """Use persisted page-level records as the authoritative page count."""
     document_hash = filing.get("sha256") or filing.get("document_sha256")
+    document_url = filing.get("document_url")
+    query = {"company_symbol": symbol} if symbol else {}
+
     if document_hash:
-        query = {"document_sha256": document_hash}
-        if symbol:
-            query["company_symbol"] = symbol
-        count = db.document_pages.count_documents(query)
-        if count:
-            return count
-    return "No page records" if filing.get("extraction_status") == "completed" else "Not extracted"
+        query["document_sha256"] = document_hash
+    elif document_url:
+        query["document_url"] = document_url
+    else:
+        return 0 if filing.get("extraction_status") == "completed" else "Not extracted"
+
+    count = db.document_pages.count_documents(query)
+    if count:
+        return count
+    if filing.get("extraction_status") == "completed":
+        return 0
+    if filing.get("extraction_status") == "needs_ocr":
+        return 0
+    return "Not extracted"
 
 
 def display_profitability_indicators(profitability):
@@ -679,9 +710,36 @@ def render_company_explorer(db):
     for company in companies:
         symbol = company.get("symbol")
 
-        filing_count = db.filings.count_documents({
-            "company_symbol": symbol
-        })
+        company_filings = list(
+            db.filings.find({"company_symbol": symbol})
+        )
+        filing_count = len(company_filings)
+
+        from pipeline.document_downloader import is_target_filing
+        target_filings = [
+            filing for filing in company_filings
+            if is_target_filing(filing)
+        ]
+        verified_downloads = [
+            filing for filing in target_filings
+            if filing.get("document_status") == "downloaded"
+            and filing.get("local_path")
+            and filing.get("sha256")
+        ]
+        failed_downloads = [
+            filing for filing in target_filings
+            if filing.get("document_status") == "download_failed"
+        ]
+        if not target_filings:
+            download_label = "No target documents"
+        elif len(verified_downloads) == len(target_filings):
+            download_label = "Completed"
+        elif verified_downloads:
+            download_label = "Partial"
+        elif failed_downloads:
+            download_label = "Failed"
+        else:
+            download_label = "Pending"
 
         extracted_document_count = len(db.document_pages.distinct(
             "document_sha256",
@@ -702,7 +760,9 @@ def render_company_explorer(db):
             ),
             "Registry": company.get("registry_status"),
             "Discovery": pipeline_status.get("discovery_status", "not_started"),
-            "Download": pipeline_status.get("download_status", "not_started"),
+            "Download": download_label,
+            "Verified downloads": len(verified_downloads),
+            "Target downloads": len(target_filings),
             "Extraction": (
                 "completed"
                 if extracted_page_count > 0
@@ -770,8 +830,8 @@ def render_company_explorer(db):
                                 or f.get("quarter_end_date")
                                 or "Not specified"
                             ),
-                            "Status": f.get("document_status") or "Not recorded",
-                            "Extraction": filing_extraction_label(f),
+                            "Download": filing_download_label(f),
+                            "Extraction": filing_extraction_label(f, db, selected),
                             "Pages": str(filing_page_count(db, f, selected)),
                         }
                         for f in filings
