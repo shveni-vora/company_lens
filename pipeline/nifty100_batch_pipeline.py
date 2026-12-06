@@ -708,6 +708,25 @@ def classify_company_download_status(summary):
     return "failed"
 
 
+def classify_company_extraction_status(summary):
+    """Classify extraction only when every downloaded filing has persisted pages.
+
+    A company with no downloaded PDFs is not complete. Partial page coverage
+    remains partial even when the extractor did not raise an exception.
+    """
+    downloaded = int(summary.get("downloaded_filings", 0) or 0)
+    extracted = int(summary.get("extracted_filings", 0) or 0)
+    failed = int(summary.get("failed_extractions", 0) or 0)
+
+    if downloaded <= 0:
+        return "no_downloaded_documents"
+    if extracted == downloaded and failed == 0:
+        return "completed"
+    if extracted > 0:
+        return "partial"
+    return "failed"
+
+
 def run_batch_pipeline(
     limit=None,
     discovery_only=False,
@@ -831,10 +850,8 @@ def run_batch_pipeline(
             try:
                 run_company_extraction(symbol)
                 counts = count_company_pipeline_records(db, symbol)
-                extraction_status = (
-                    "completed"
-                    if counts["failed_extractions"] == 0
-                    else "partial"
+                extraction_status = classify_company_extraction_status(
+                    counts
                 )
                 extraction_results.append({
                     "company_symbol": symbol,
