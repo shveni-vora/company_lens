@@ -95,7 +95,7 @@ def _delete_out_of_scope(db, protected: set[str]) -> dict[str, int]:
     for name in sorted(db.list_collection_names()):
         collection = db[name]
         if name == "companies":
-            result = collection.delete_many({"symbol": {"$nin": sorted(protected)}})
+            result = collection.delete_many({"symbol": {"$exists": True, "$type": "string", "$nin": sorted(protected)}})
             deleted[name] = result.deleted_count
             continue
 
