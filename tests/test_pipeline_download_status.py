@@ -37,6 +37,17 @@ class CompanyDownloadStatusTests(unittest.TestCase):
             "partial",
         )
 
+    def test_missing_outcome_for_a_target_prevents_completed_status(self):
+        self.assertEqual(
+            classify_company_download_status({
+                "target_documents": 3,
+                "downloaded": 2,
+                "skipped": 0,
+                "failed": 0,
+            }),
+            "partial",
+        )
+
     def test_all_failed_is_failed(self):
         self.assertEqual(
             classify_company_download_status({
