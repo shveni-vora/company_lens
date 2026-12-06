@@ -155,6 +155,12 @@ def get_latest_report(
     query = {identifier_field: report_type}
     if symbol:
         query["company_symbol"] = symbol
+        if report_type in {
+            "financial_performance",
+            "financial_anomaly_detection",
+            "strategic_change_tracker",
+        }:
+            query["scope"] = PROJECT_SCOPE_ID
     elif report_type in {
         "cross_company_opportunity_radar",
         "company_intelligence_scorecard",
