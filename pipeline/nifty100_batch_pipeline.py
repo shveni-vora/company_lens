@@ -706,6 +706,7 @@ def count_company_pipeline_records(db, symbol):
             {
                 "company_symbol": symbol,
                 "filing_type": "annual_report",
+                "extraction_status": "completed",
                 "sha256": {"$type": "string", "$ne": ""},
             },
             {"_id": 0, "sha256": 1},
