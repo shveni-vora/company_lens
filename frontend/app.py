@@ -1771,8 +1771,8 @@ def render_ai_research(db, symbol=None):
                     st.caption("Saved to MongoDB")
                 else:
                     st.caption("Session-only result · not saved to MongoDB")
-                    if latest_result.get("persistence_error"):
-                        st.warning(latest_result["persistence_error"])
+                if latest_result.get("persistence_error"):
+                    st.warning(latest_result["persistence_error"])
                 st.markdown("**Answer**")
                 st.write(latest_result.get("answer", "No answer returned."))
                 latest_evidence = latest_result.get("evidence", [])
