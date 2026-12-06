@@ -380,13 +380,28 @@ def display_source_references(references):
             )
 
 
+def filing_has_verified_download(filing):
+    """Require successful downloader metadata and an existing local PDF."""
+    local_path = filing.get("local_path")
+    if (
+        filing.get("document_status") != "downloaded"
+        or not local_path
+        or not filing.get("sha256")
+    ):
+        return False
+    try:
+        return Path(local_path).is_file()
+    except (OSError, TypeError, ValueError):
+        return False
+
+
 def filing_download_label(filing):
-    """Describe download state from the per-filing verified metadata."""
+    """Describe download state from verified metadata and local file presence."""
     status = filing.get("document_status")
     if status == "downloaded":
-        if filing.get("local_path") and filing.get("sha256"):
+        if filing_has_verified_download(filing):
             return "Verified PDF"
-        return "Downloaded · metadata incomplete"
+        return "Downloaded · local file or metadata missing"
     if status == "download_failed":
         return "Download failed"
     try:
@@ -722,9 +737,7 @@ def render_company_explorer(db):
         ]
         verified_downloads = [
             filing for filing in target_filings
-            if filing.get("document_status") == "downloaded"
-            and filing.get("local_path")
-            and filing.get("sha256")
+            if filing_has_verified_download(filing)
         ]
         failed_downloads = [
             filing for filing in target_filings
