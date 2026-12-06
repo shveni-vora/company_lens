@@ -59,6 +59,54 @@ class CompanyDownloadStatusTests(unittest.TestCase):
             "failed",
         )
 
+    def test_extraction_with_no_downloaded_documents_is_not_completed(self):
+        from pipeline.nifty100_batch_pipeline import classify_company_extraction_status
+
+        self.assertEqual(
+            classify_company_extraction_status({
+                "downloaded_filings": 0,
+                "extracted_filings": 0,
+                "failed_extractions": 0,
+            }),
+            "no_downloaded_documents",
+        )
+
+    def test_extraction_requires_all_downloaded_filings_to_have_pages(self):
+        from pipeline.nifty100_batch_pipeline import classify_company_extraction_status
+
+        self.assertEqual(
+            classify_company_extraction_status({
+                "downloaded_filings": 4,
+                "extracted_filings": 2,
+                "failed_extractions": 0,
+            }),
+            "partial",
+        )
+
+    def test_extraction_is_completed_only_when_all_downloaded_filings_are_extracted(self):
+        from pipeline.nifty100_batch_pipeline import classify_company_extraction_status
+
+        self.assertEqual(
+            classify_company_extraction_status({
+                "downloaded_filings": 4,
+                "extracted_filings": 4,
+                "failed_extractions": 0,
+            }),
+            "completed",
+        )
+
+    def test_extraction_failures_prevent_completed_status(self):
+        from pipeline.nifty100_batch_pipeline import classify_company_extraction_status
+
+        self.assertEqual(
+            classify_company_extraction_status({
+                "downloaded_filings": 4,
+                "extracted_filings": 3,
+                "failed_extractions": 1,
+            }),
+            "partial",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
