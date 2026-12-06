@@ -23,6 +23,27 @@ DEFAULT_DATABASE_NAME = "company_lens"
 SERVER_SELECTION_TIMEOUT_MS = 10000
 
 
+def _get_streamlit_secret(name):
+    """Read a Streamlit-hosted secret without requiring Streamlit at import time."""
+    try:
+        import streamlit as st
+        return st.secrets.get(name)
+    except Exception:
+        # Local scripts may not have a Streamlit secrets file configured.
+        return None
+
+
+def _get_config_value(name, default=None):
+    """Prefer process environment/.env values, then hosted Streamlit secrets."""
+    value = os.getenv(name)
+    if value is not None and str(value).strip():
+        return value
+    secret_value = _get_streamlit_secret(name)
+    if secret_value is not None and str(secret_value).strip():
+        return secret_value
+    return default
+
+
 # ---------------------------------------------------------
 # DATABASE CONNECTION
 # ---------------------------------------------------------
@@ -39,8 +60,8 @@ def connect_to_mongodb():
         PyMongoError: MongoDB connection or authentication failure.
     """
 
-    mongodb_uri = os.getenv("MONGODB_URI")
-    database_name = os.getenv(
+    mongodb_uri = _get_config_value("MONGODB_URI")
+    database_name = _get_config_value(
         "DATABASE_NAME",
         DEFAULT_DATABASE_NAME
     )
