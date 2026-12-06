@@ -689,6 +689,14 @@ def persist_research_record(db, research_record):
     return result.inserted_id
 
 
+def persist_research_record_safely(db, research_record):
+    """Return persistence outcome without discarding an already-built answer."""
+    try:
+        return persist_research_record(db, research_record), None
+    except Exception as error:
+        return None, f"{type(error).__name__}: {error}"
+
+
 # ============================================================
 # 12. SESSION CONTEXT RESOLUTION
 # ============================================================
@@ -958,7 +966,7 @@ def run_research(question, session_id=None):
                 record_id = persist_research_record(db, research_record)
             except Exception as error:
                 persistence_error = f"{type(error).__name__}: {error}"
-                print("\\nResearch answer was generated but could not be saved:", persistence_error)
+                print("\nResearch answer was generated but could not be saved:", persistence_error)
 
             if session_id and record_id is not None:
                 try:
@@ -972,11 +980,11 @@ def run_research(question, session_id=None):
                         f"Session link failed: {type(error).__name__}: {error}"
                     )
 
-            print("\\n" + answer)
+            print("\n" + answer)
             if record_id is not None:
-                print("\\nResearch record ID:", record_id)
+                print("\nResearch record ID:", record_id)
             else:
-                print("\\nResearch persistence: NOT SAVED")
+                print("\nResearch persistence: NOT SAVED")
 
             if session_id:
                 print("Session ID:", session_id)
@@ -1153,14 +1161,12 @@ def run_research(question, session_id=None):
         # Save research result
         # ----------------------------------------------------
 
-        record_id = None
-        persistence_error = None
-        try:
-            record_id = persist_research_record(db, research_record)
-        except Exception as error:
-            persistence_error = f"{type(error).__name__}: {error}"
+        record_id, persistence_error = persist_research_record_safely(
+            db, research_record
+        )
+        if persistence_error:
             print(
-                "\\nResearch answer was generated but could not be saved: "
+                "\nResearch answer was generated but could not be saved: "
                 + persistence_error
             )
 
@@ -1223,9 +1229,9 @@ def run_research(question, session_id=None):
             print(ai_orchestration["output"])
 
         if record_id is not None:
-            print("\\nResearch record ID:", record_id)
+            print("\nResearch record ID:", record_id)
         else:
-            print("\\nResearch persistence: NOT SAVED")
+            print("\nResearch persistence: NOT SAVED")
 
         if session_id:
             print("Session ID:", session_id)
@@ -1235,7 +1241,7 @@ def run_research(question, session_id=None):
         if persistence_error:
             print("Persistence warning:", persistence_error)
 
-        print("\\n========== RESEARCH COMPLETED ==========")
+        print("\n========== RESEARCH COMPLETED ==========")
         return {
             **research_record,
             "record_id": str(record_id) if record_id is not None else None,
