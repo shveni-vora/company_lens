@@ -1682,16 +1682,45 @@ def render_ai_research(db, symbol=None):
                     try:
                         from intelligence.ai_research_engine import run_research
                         with st.spinner(f"Researching {company_name}..."):
-                            run_research(scoped_question)
-                        st.success(
-                            f"Research request processed for {symbol}. "
-                            "The saved result appears in Previous research below."
-                        )
+                            result = run_research(scoped_question)
+                        if isinstance(result, dict):
+                            st.session_state[f"latest_ai_research_result_{symbol}"] = result
+                            if result.get("persistence_status") == "saved":
+                                st.success("Research generated and saved.")
+                            else:
+                                st.warning(
+                                    "Research was generated, but MongoDB did not save it. "
+                                    "The answer is retained in this Streamlit session."
+                                )
+                        else:
+                            st.warning("The research engine did not return a result.")
                     except Exception as error:
                         st.error(
                             "Research could not be saved or completed: "
                             f"{type(error).__name__}: {error}"
                         )
+
+    if symbol:
+        latest_result = st.session_state.get(
+            f"latest_ai_research_result_{symbol}"
+        )
+        if isinstance(latest_result, dict):
+            with st.container(border=True):
+                st.markdown("### Latest research result · this session")
+                if latest_result.get("persistence_status") == "saved":
+                    st.caption("Saved to MongoDB")
+                else:
+                    st.caption("Session-only result · not saved to MongoDB")
+                    if latest_result.get("persistence_error"):
+                        st.warning(latest_result["persistence_error"])
+                st.markdown("**Answer**")
+                st.write(latest_result.get("answer", "No answer returned."))
+                latest_evidence = latest_result.get("evidence", [])
+                st.caption(f"Evidence references: {len(latest_evidence)}")
+                if latest_evidence:
+                    with st.expander("View latest research evidence"):
+                        for item in latest_evidence[:10]:
+                            display_structured_data(item)
 
     records = get_research_records(db, symbol=symbol, limit=50)
     sessions = get_research_sessions(db, symbol=symbol, limit=50)
